@@ -1123,6 +1123,16 @@ Var
   FBusy, FDone, FAbort : LongInt;
   FHdr : Array[0..8191] Of Byte;
   FNet : Array[0..16383] Of Byte;
+  { requete du JavaScript (XMLHttpRequest, fetch) : chemin et requete
+    sans limite de longueur, methode, en-tetes et corps ; FLong : en
+    usage pour le premier essai seulement (pas apres une redirection) }
+  FLong : Boolean;
+  FLongPath : Array[0..16383] Of Byte;     { chemin + requete, termine par 0 }
+  FMethod : String[16];
+  FXHdr : Array[0..4095] Of Byte;          { en-tetes supplementaires (CR LF) }
+  FXHdrLen : LongInt;
+  FBodyBuf, FBodyLen : LongInt;            { corps (MemAlloc, 64 Ko au plus) }
+  FRawHdrLen : LongInt;                    { en-tetes de la reponse (FHdr, CR LF) }
   ProxyHost : String;
   ProxyPort : LongInt;
   NetReady : LongInt;
@@ -1236,12 +1246,16 @@ Begin
     Exit;
   End;
   If FPost <> '' Then Verb := 'POST' Else Verb := 'GET';
+  If FLong And (FMethod <> '') Then Verb := FMethod;
   PutZ(LongInt(@Vb), Verb);
   PutZ(LongInt(@Ob), PathQ);
   Fl := INTERNET_FLAG_RELOAD Or INTERNET_FLAG_NO_CACHE_WRITE Or
         INTERNET_FLAG_NO_AUTO_REDIRECT;
   If Scheme = 'https' Then Fl := Fl Or INTERNET_FLAG_SECURE;
-  R := HttpOpenRequestA(C, LongInt(@Vb), LongInt(@Ob), 0, 0, 0, Fl, 0);
+  If FLong Then
+    R := HttpOpenRequestA(C, LongInt(@Vb), LongInt(@FLongPath), 0, 0, 0, Fl, 0)
+  Else
+    R := HttpOpenRequestA(C, LongInt(@Vb), LongInt(@Ob), 0, 0, 0, Fl, 0);
   If R = 0 Then
   Begin
     FErr := 'Requete impossible vers ' + Host + '.';
@@ -1255,8 +1269,25 @@ Begin
   PutZ(LongInt(@Xb), Hdr);
   { corps du POST : dans FNet (le fil de chargement en est seul maitre) }
   For K := 1 To Length(FPost) Do FNet[K - 1] := Ord(FPost[K]);
-  If HttpSendRequestA(R, LongInt(@Xb), Length(Hdr), LongInt(@FNet),
-                      Length(FPost)) = 0 Then
+  N := Length(FPost);
+  If FLong Then
+  Begin
+    { requete du JavaScript : ses en-tetes (a la place de ceux du
+      formulaire) et son corps }
+    N := MinI(FXHdrLen, 4000);
+    For K := 0 To N - 1 Do FHdr[K] := FXHdr[K];
+    FHdr[N] := 0;
+    Hdr := 'x';
+    N := 0;
+    If (FBodyBuf <> 0) And (FBodyLen > 0) Then
+    Begin
+      N := MinI(FBodyLen, SizeOf(FNet));
+      MemCopy(FBodyBuf, LongInt(@FNet), N);
+    End;
+  End;
+  If FLong Then K := HttpSendRequestA(R, LongInt(@FHdr), MinI(FXHdrLen, 4000), LongInt(@FNet), N)
+  Else K := HttpSendRequestA(R, LongInt(@Xb), Length(Hdr), LongInt(@FNet), N);
+  If K = 0 Then
   Begin
     If Scheme = 'https' Then
       FErr := 'Connexion securisee impossible a ' + Host + ':' + IStr(Port) +
@@ -1273,6 +1304,12 @@ Begin
   FStatus := SVal(HttpHeader(R, HTTP_QUERY_STATUS_CODE), -1);
   FCType := LowStr(HttpHeader(R, HTTP_QUERY_CONTENT_TYPE));
   FLocation := HttpHeader(R, HTTP_QUERY_LOCATION);
+  FRawHdrLen := 0;
+  If FLong Then
+  Begin
+    N := SizeOf(FHdr) - 1;
+    If HttpQueryInfoA(R, 22, LongInt(@FHdr), LongInt(@N), 0) <> 0 Then FRawHdrLen := MinI(N, SizeOf(FHdr) - 1);
+  End;
   { corps de la reponse (Content-Length, blocs : decodes par WININET) }
   Repeat
     If FAbort <> 0 Then
@@ -1427,6 +1464,7 @@ Begin
       L := ResolveUrl(Url, FLocation);
       { 303 et ancien usage de 301/302 : la redirection se fait en GET }
       If FStatus <> 307 Then FPost := '';
+      FLong := False;
       Url := L;
       Inc(R);
     End
@@ -42686,7 +42724,7 @@ Var
   BwRqKind : Array[0..BW_MAXREQ - 1] Of LongInt;     { 1 requete, 2 script }
   BwRqNode : Array[0..BW_MAXREQ - 1] Of PNode;
   BwRqUrl, BwRqMeth : Array[0..BW_MAXREQ - 1] Of String;
-  BwRqBody : Array[0..BW_MAXREQ - 1] Of String;
+  BwRqShort : String;            { debut de l'adresse de la requete en cours }
   BwRqId : Array[0..BW_MAXREQ - 1] Of LongInt;
   BwRqNextId : LongInt;
   BwRqCur : LongInt;             { requete en cours de chargement, ou -1 }
@@ -45674,7 +45712,9 @@ End;
 
 { ---------------- requetes du JavaScript (XMLHttpRequest, fetch, scripts) ---------------- }
 
-Function BwRqAdd(Kind : LongInt; Meth, Url, Body : String; Var Cb : TJx; N : PNode) : LongInt;
+{ requete : adresse, en-tetes et corps gardes en chaines du moteur
+  (BwRqVals : rappel, adresse, en-tetes, corps), sans limite de longueur }
+Function BwRqAdd(Kind : LongInt; Meth : String; Var UrlV, HdrV, BodyV, Cb : TJx; N : PNode) : LongInt;
 Var K : LongInt;
 Begin
   BwRqAdd := 0;
@@ -45682,11 +45722,16 @@ Begin
     If Not BwRqUsed[K] Then
     Begin
       BwRqUsed[K] := True;
-      BwRqKind[K] := Kind; BwRqMeth[K] := Meth; BwRqUrl[K] := Url; BwRqBody[K] := Body;
+      BwRqKind[K] := Kind; BwRqMeth[K] := UpStr(Meth);
+      BwRqUrl[K] := '';
+      If UrlV.K = JX_STR Then BwRqUrl[K] := BwPStr(UrlV.P);
       BwRqNode[K] := N;
       Inc(BwRqNextId);
       BwRqId[K] := BwRqNextId;
-      JxValAt(BwRqVals, K)^ := Cb;
+      JxValAt(BwRqVals, K * 4)^ := Cb;
+      JxValAt(BwRqVals, K * 4 + 1)^ := UrlV;
+      JxValAt(BwRqVals, K * 4 + 2)^ := HdrV;
+      JxValAt(BwRqVals, K * 4 + 3)^ := BodyV;
       BwRqAdd := BwRqNextId;
       Exit;
     End;
@@ -45700,60 +45745,155 @@ Begin
     If BwRqUsed[K] Then JsRequestsPending := True;
 End;
 
-{ lance la requete suivante (le chargeur doit etre libre) ; vrai si lancee }
+{ chaine du moteur -> octets UTF-8 (en-tetes, corps) ; Pct : codage %XX
+  des caracteres hors ASCII imprimable (adresse) ; rend la longueur }
+Function BwUtf8Put(S, Dst, Cap : LongInt; Pct : Boolean) : LongInt;
+Var I, N, C, L, K : LongInt; B : Array[0..3] Of LongInt; Nb : LongInt;
+Const Hx : String[16] = '0123456789ABCDEF';
+Begin
+  L := 0; I := 0;
+  N := JxSLen(S);
+  While (I < N) And (L < Cap - 12) Do
+  Begin
+    C := BwCp(S, I);
+    If C < $80 Then
+    Begin
+      B[0] := C; Nb := 1;
+    End
+    Else If C < $800 Then
+    Begin
+      B[0] := $C0 Or (C Shr 6); B[1] := $80 Or (C And $3F); Nb := 2;
+    End
+    Else If C < $10000 Then
+    Begin
+      B[0] := $E0 Or (C Shr 12); B[1] := $80 Or ((C Shr 6) And $3F); B[2] := $80 Or (C And $3F); Nb := 3;
+    End
+    Else
+    Begin
+      B[0] := $F0 Or (C Shr 18); B[1] := $80 Or ((C Shr 12) And $3F); B[2] := $80 Or ((C Shr 6) And $3F);
+      B[3] := $80 Or (C And $3F); Nb := 4;
+    End;
+    For K := 0 To Nb - 1 Do
+      If Pct And ((B[K] <= 32) Or (B[K] >= 127) Or (B[K] = 34) Or (B[K] = 60) Or (B[K] = 62)) Then
+      Begin
+        WrB(Dst + L, 37); WrB(Dst + L + 1, Ord(Hx[1 + (B[K] Shr 4)])); WrB(Dst + L + 2, Ord(Hx[1 + (B[K] And 15)]));
+        L := L + 3;
+      End
+      Else
+      Begin
+        WrB(Dst + L, B[K]);
+        Inc(L);
+      End;
+  End;
+  BwUtf8Put := L;
+End;
+
+{ lance la requete suivante (le chargeur doit etre libre) ; vrai si lancee
+  (ou refusee aussitot : BwRqStarted faux) }
 Function BwRqStart : Boolean;
-Var K : LongInt;
+Var K, U, I, N, St, L : LongInt; Lu, Pre : String; V : TJx;
 Begin
   BwRqStart := False;
   If BwRqCur >= 0 Then Exit;
   For K := 0 To BW_MAXREQ - 1 Do
     If BwRqUsed[K] Then
     Begin
-      If (Length(BwRqUrl[K]) >= 255) Or Not (StartsWith(LowStr(BwRqUrl[K]), 'http:') Or
-         StartsWith(LowStr(BwRqUrl[K]), 'https:') Or StartsWith(LowStr(BwRqUrl[K]), 'file:')) Then
+      BwRqCur := K;
+      BwRqStarted := False;
+      BwRqStart := True;
+      V := JxValAt(BwRqVals, K * 4 + 1)^;
+      If V.K <> JX_STR Then Exit;
+      U := V.P;
+      N := JxSLen(U);
+      Lu := LowStr(BwRqUrl[K]);
+      If StartsWith(Lu, 'file:') Then
       Begin
-        { adresse refusee : echec immediat (traite comme une erreur reseau) }
-        BwRqCur := K;
-        FStatus := 0; ImgLen := 0;
-        BwRqStarted := False;
-        BwRqStart := True;
+        If N < 250 Then
+          If StartFetch(BwRqUrl[K], '', 1) Then
+          Begin
+            FLong := False;
+            BwRqShort := BwRqUrl[K];
+            BwRqStarted := True;
+          End;
         Exit;
       End;
-      If BwRqMeth[K] = 'POST' Then
+      If Not (StartsWith(Lu, 'http:') Or StartsWith(Lu, 'https:')) Then Exit;
+      { debut : schema://hote[:port] ; le reste (chemin et requete) part
+        tel quel, sans limite de longueur }
+      I := Pos('://', Lu) + 2;
+      While (I < N) And Not (JxSCh(U, I) In [47, 63, 35]) Do Inc(I);
+      If I > 240 Then Exit;
+      Pre := BwPStr(JxSubStr(U, 0, I));
+      St := I;
+      L := N;
+      For I := St To N - 1 Do
+        If (JxSCh(U, I) = 35) And (L = N) Then L := I;
+      If (St < L) And (JxSCh(U, St) = 47) Then
+        N := BwUtf8Put(JxSubStr(U, St, L - St), LongInt(@FLongPath), SizeOf(FLongPath), True)
+      Else
       Begin
-        If StartFetch(BwRqUrl[K], BwRqBody[K], 1) Then
-        Begin
-          BwRqCur := K; BwRqStarted := True; BwRqStart := True;
-        End;
-      End
-      Else If StartFetch(BwRqUrl[K], '', 1) Then
-      Begin
-        BwRqCur := K; BwRqStarted := True; BwRqStart := True;
+        FLongPath[0] := 47;
+        N := 1 + BwUtf8Put(JxSubStr(U, St, L - St), LongInt(@FLongPath) + 1, SizeOf(FLongPath) - 1, True);
       End;
+      FLongPath[N] := 0;
+      FMethod := BwRqMeth[K];
+      If FMethod = '' Then FMethod := 'GET';
+      { en-tetes : ceux du JavaScript, puis les habituels }
+      V := JxValAt(BwRqVals, K * 4 + 2)^;
+      FXHdrLen := 0;
+      If (V.K = JX_STR) And (JxSLen(V.P) > 0) Then
+      Begin
+        FXHdrLen := BwUtf8Put(V.P, LongInt(@FXHdr), SizeOf(FXHdr) - 64, False);
+        FXHdr[FXHdrLen] := 13; FXHdr[FXHdrLen + 1] := 10;
+        FXHdrLen := FXHdrLen + 2;
+      End;
+      Lu := 'Accept-Language: fr-CA, fr, en' + #13#10;
+      For I := 1 To Length(Lu) Do FXHdr[FXHdrLen + I - 1] := Ord(Lu[I]);
+      FXHdrLen := FXHdrLen + Length(Lu);
+      FXHdr[FXHdrLen] := 0;
+      { corps }
+      FBodyLen := 0;
+      V := JxValAt(BwRqVals, K * 4 + 3)^;
+      If (V.K = JX_STR) And (JxSLen(V.P) > 0) Then
+      Begin
+        If FBodyBuf = 0 Then FBodyBuf := MemAlloc(65536 + 16);
+        If FBodyBuf <> 0 Then FBodyLen := BwUtf8Put(V.P, FBodyBuf, 65536, False);
+      End;
+      FLong := True;
+      BwRqShort := Pre + '/';
+      If StartFetch(BwRqShort, '', 1) Then BwRqStarted := True
+      Else FLong := False;
       Exit;
     End;
 End;
-
 Procedure BwScriptLoaded(N : PNode; Ok : Boolean; Src : LongInt; Url : String); Forward;
 
 { requete terminee (ImgBuf, ImgLen, FStatus) : rappel du JavaScript }
 Procedure BwRqDone;
-Var K, Text : LongInt; Cb, U, R : TJx; Args : Array[0..4] Of TJx; St : LongInt; N : PNode;
+Var K, Text : LongInt; Cb, U, R, UrlV : TJx; Args : Array[0..4] Of TJx; St : LongInt; N : PNode;
     Url : String;
 Begin
   K := BwRqCur;
   BwRqCur := -1;
+  FLong := False;
   If (K < 0) Or Not BwRqUsed[K] Then Exit;
   BwRqUsed[K] := False;
-  Cb := JxValAt(BwRqVals, K)^;
-  JxUndef(JxValAt(BwRqVals, K)^);
+  Cb := JxValAt(BwRqVals, K * 4)^;
+  UrlV := JxValAt(BwRqVals, K * 4 + 1)^;
+  For St := 0 To 3 Do JxUndef(JxValAt(BwRqVals, K * 4 + St)^);
   St := FStatus;
   If Not BwRqStarted Then St := 0;
   If St < 0 Then St := 0;
   If BwRqStarted Then NetLogAdd(BwRqUrl[K]);
   Text := BwUtf8Str(ImgBuf, MaxI(0, ImgLen));
+  If Not BwRqStarted Then Text := JxAt[A_EMPTY];
   Url := BwRqUrl[K];
-  If BwRqStarted And (FFinalUrl <> '') Then Url := FFinalUrl;
+  { redirection : la nouvelle adresse ; sinon l'adresse demandee }
+  If BwRqStarted And (FFinalUrl <> '') And (FFinalUrl <> BwRqShort) Then
+  Begin
+    Url := FFinalUrl;
+    BwStrR(UrlV, Url);
+  End;
   If BwRqKind[K] = 2 Then
   Begin
     N := BwRqNode[K];
@@ -45762,9 +45902,11 @@ Begin
   End;
   JxNum(Args[0], St);
   If St = 200 Then BwStrR(Args[1], 'OK') Else If St = 0 Then BwStrR(Args[1], '') Else BwStrR(Args[1], IStr(St));
-  If FCType <> '' Then BwStrR(Args[2], 'content-type: ' + FCType) Else BwStrR(Args[2], '');
+  If (FRawHdrLen > 0) And BwRqStarted Then JxStrV(Args[2], BwArStr(LongInt(@FHdr), FRawHdrLen))
+  Else If FCType <> '' Then BwStrR(Args[2], 'content-type: ' + FCType)
+  Else BwStrR(Args[2], '');
   JxStrV(Args[3], Text);
-  BwStrR(Args[4], Url);
+  Args[4] := UrlV;
   JxUndef(U);
   BwScriptName := Url;
   Dummy := Ord(BwCall(Cb, U, 5, LongInt(@Args[0]), R, 'requete'));
@@ -45796,9 +45938,42 @@ Begin
   BwFireOn(N, 'load');
 End;
 
+{ adresse relative a la page -> absolue (chaine du moteur, sans limite) }
+Function BwAbsUrl(S : LongInt) : LongInt;
+Var P : String; I : LongInt;
+Begin
+  BwAbsUrl := S;
+  P := LowStr(BwPStr(JxSubStr(S, 0, 12)));
+  If StartsWith(P, 'http:') Or StartsWith(P, 'https:') Or StartsWith(P, 'file:') Or
+     StartsWith(P, 'data:') Or StartsWith(P, 'about:') Or StartsWith(P, 'blob:') Then Exit;
+  If (JxSLen(S) < 200) Then
+  Begin
+    BwAbsUrl := BwJs(ResolveUrl(BaseUrl, TrimS(BwPStr(S))));
+    Exit;
+  End;
+  { longue : seulement //hote/... et /chemin }
+  If (JxSLen(S) > 1) And (JxSCh(S, 0) = 47) And (JxSCh(S, 1) = 47) Then
+  Begin
+    P := BaseUrl;
+    I := Pos(':', P);
+    BwAbsUrl := JxConcat(BwJs(Copy(P, 1, I)), S);
+  End
+  Else If (JxSLen(S) > 0) And (JxSCh(S, 0) = 47) Then
+  Begin
+    P := BaseUrl;
+    I := Pos('://', P);
+    If I > 0 Then
+    Begin
+      I := I + 3;
+      While (I <= Length(P)) And (P[I] <> '/') Do Inc(I);
+      BwAbsUrl := JxConcat(BwJs(Copy(P, 1, I - 1)), S);
+    End;
+  End;
+End;
+
 { <script> insere dans le document : execute (inline) ou charge (src) }
 Procedure BwScriptInserted(N : PNode);
-Var Save : PNode; U : TJx; T : String;
+Var Save : PNode; U, Uv, Hv : TJx; T : String;
 Begin
   If FindAttr(N, '#started') <> Nil Then Exit;
   If Not ScriptTypeOk(N) Then Exit;
@@ -45807,7 +45982,11 @@ Begin
   If HasAttr(N, 'src') Then
   Begin
     JxUndef(U);
-    Dummy := BwRqAdd(2, 'GET', ResolveUrl(BaseUrl, TrimS(GetAttr(N, 'src'))), '', U, N);
+    BwGetAttrV(N, 'src', Uv);
+    If Uv.K <> JX_STR Then Exit;
+    Uv.P := BwAbsUrl(Uv.P);
+    JxStrV(Hv, JxAt[A_EMPTY]);
+    Dummy := BwRqAdd(2, 'GET', Uv, Hv, Hv, U, N);
     Exit;
   End;
   If (N^.First = Nil) Then Exit;
@@ -46127,7 +46306,10 @@ Begin
     H_REQUEST :
       Begin
         F := JxArg(Argc, Argv, 4)^;
-        K := BwRqAdd(1, UpStr(BwArgP(Argc, Argv, 0)), BwArgP(Argc, Argv, 1), BwArgP(Argc, Argv, 3), F, Nil);
+        S := BwArgS(Argc, Argv, 1);
+        If S = 0 Then Exit;
+        JxStrV(X, S);
+        K := BwRqAdd(1, BwArgP(Argc, Argv, 0), X, JxArg(Argc, Argv, 2)^, JxArg(Argc, Argv, 3)^, F, Nil);
         JxNum(R, K);
       End;
     H_ABORT :
@@ -46137,7 +46319,7 @@ Begin
           If BwRqUsed[A] And (BwRqId[A] = K) And (A <> BwRqCur) Then
           Begin
             BwRqUsed[A] := False;
-            JxUndef(JxValAt(BwRqVals, A)^);
+            For S := 0 To 3 Do JxUndef(JxValAt(BwRqVals, A * 4 + S)^);
           End;
       End;
     H_REQSYNC :
@@ -48301,7 +48483,7 @@ Begin
   JxTickHook := BwTick;
   BwWraps := JxValsNew(1024); BwWrapN := 0;
   BwTmVals := JxValsNew(JS_MAXTIMERS * 2);
-  BwRqVals := JxValsNew(BW_MAXREQ);
+  BwRqVals := JxValsNew(BW_MAXREQ * 4);
   JxRoot(LongInt(@BwWraps), 1, 1);
   JxRoot(LongInt(@BwTmVals), 1, 1);
   JxRoot(LongInt(@BwRqVals), 1, 1);
@@ -49464,7 +49646,12 @@ End;
 Procedure ResLoaded;
 Var SB, SL : LongInt;
 Begin
-  If (ResNext < ResN) And (FStatus < 400) And (ImgLen > 0) Then
+  If (ResNext < ResN) And (FStatus < 400) And (ImgLen > 0) And (ResKind[ResNext] = 2) Then
+  Begin
+    { script : garde tel quel (UTF-8), decode par le moteur }
+    JsSetAttr(ResNode[ResNext], '#jsu', ImgBuf, ImgLen);
+  End
+  Else If (ResNext < ResN) And (FStatus < 400) And (ImgLen > 0) Then
   Begin
     SB := SrcBuf; SL := SrcLen;
     SrcBuf := ImgBuf; SrcLen := ImgLen;
@@ -49522,11 +49709,11 @@ Begin
       Inc(Cnt);
       JsSetAttrS(N, '#started', '1');
       BwCurScript := N;
-      A := FindAttr(N, '#js');
+      A := FindAttr(N, '#jsu');
       If A <> Nil Then
       Begin
         Nm := ResolveUrl(BaseUrl, GetAttr(N, 'src'));
-        JsRunScript(A^.Val, A^.VLen, 1, Nm);
+        Dummy := Ord(BwRunSrc(BwUtf8Str(A^.Val, A^.VLen), Nm));
       End
       Else If (GetAttr(N, 'src') = '') And (N^.First <> Nil) And (N^.First^.Kind = NODE_TEXT) Then
         JsRunScript(N^.First^.Txt, N^.First^.TLen, 1, 'script ' + IStr(Cnt) + ' de la page');
@@ -51203,7 +51390,7 @@ Begin
   A := 0; L := 0;
   If N = Nil Then Exit;
   P := FindAttr(N, '#css');
-  If P = Nil Then P := FindAttr(N, '#js');
+  If P = Nil Then P := FindAttr(N, '#jsu');
   If P <> Nil Then
   Begin
     A := P^.Val; L := P^.VLen;
