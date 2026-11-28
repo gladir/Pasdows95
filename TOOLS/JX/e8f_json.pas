@@ -328,51 +328,114 @@ Begin
   Else R := V;
 End;
 
-{ --- stringify --- }
+{ --- stringify : le texte est ecrit directement dans un tampon unique
+  (UTF-16, hors ramasse-miettes) ; un appel imbrique (toJSON, fonction de
+  remplacement) ecrit a la suite puis rend sa part : le tampon sert de pile }
 Var
   JsoStack : LongInt;              { VALS des objets en cours (cycles) }
   JsoDepth : LongInt;
   JsoIndent, JsoGap : LongInt;
   JsoReplacer : TJx;
   JsoPropList : LongInt;           { tableau des cles permises, ou 0 }
+  JsoBuf, JsoLen, JsoCap : LongInt;
 
-Function JsoQuote(S : LongInt) : LongInt;
-Var I, C, N : LongInt; Hex : String;
+Procedure JsoGrow(N : LongInt);
+Var Nc, Nb : LongInt;
+Begin
+  If JsoLen + N <= JsoCap Then Exit;
+  Nc := JsoCap * 2;
+  If Nc < JsoLen + N + 1024 Then Nc := JsoLen + N + 1024;
+  Nb := JxRawAlloc(Nc * 2);
+  If Nb = 0 Then
+  Begin
+    JxThrowRange('Invalid string length');
+    Exit;
+  End;
+  If JsoBuf <> 0 Then
+  Begin
+    JxCopy(JsoBuf, Nb, JsoLen * 2);
+    JxRawFree(JsoBuf);
+  End;
+  JsoBuf := Nb; JsoCap := Nc;
+End;
+
+Procedure JsoAdd(C : LongInt);
+Begin
+  If JsoLen >= JsoCap Then
+  Begin
+    JsoGrow(1);
+    If JsoLen >= JsoCap Then Exit;
+  End;
+  PJxW(JsoBuf + JsoLen * 2)^ := C;
+  Inc(JsoLen);
+End;
+
+Procedure JsoAddStr(S : LongInt);
+Var N : LongInt;
+Begin
+  N := JxSLen(S);
+  If N = 0 Then Exit;
+  JsoGrow(N);
+  If JsoLen + N > JsoCap Then Exit;
+  JxCopy(S + JXS_HDR, JsoBuf + JsoLen * 2, N * 2);
+  JsoLen := JsoLen + N;
+End;
+
+{ texte du tampon depuis Start, qui est ensuite rendu }
+Function JsoTake(Start : LongInt) : LongInt;
+Var S : LongInt;
+Begin
+  S := JxStrNew(JsoLen - Start);
+  If S <> 0 Then JxCopy(JsoBuf + Start * 2, S + JXS_HDR, (JsoLen - Start) * 2);
+  JsoLen := Start;
+  JsoTake := S;
+End;
+
+Procedure JsoQuoteTo(S : LongInt);
+Var I, C, N : LongInt; Hex : String[16];
 Begin
   Hex := '0123456789abcdef';
   N := JxSLen(S);
-  LxBufReset;
-  LxBufAdd(34);
+  JsoGrow(N + 2);
+  JsoAdd(34);
   I := 0;
   While I < N Do
   Begin
     C := JxSCh(S, I);
     Case C Of
-      8 : Begin LxBufAdd(92); LxBufAdd(98); End;
-      9 : Begin LxBufAdd(92); LxBufAdd(116); End;
-      10 : Begin LxBufAdd(92); LxBufAdd(110); End;
-      12 : Begin LxBufAdd(92); LxBufAdd(102); End;
-      13 : Begin LxBufAdd(92); LxBufAdd(114); End;
-      34 : Begin LxBufAdd(92); LxBufAdd(34); End;
-      92 : Begin LxBufAdd(92); LxBufAdd(92); End;
+      8 : Begin JsoAdd(92); JsoAdd(98); End;
+      9 : Begin JsoAdd(92); JsoAdd(116); End;
+      10 : Begin JsoAdd(92); JsoAdd(110); End;
+      12 : Begin JsoAdd(92); JsoAdd(102); End;
+      13 : Begin JsoAdd(92); JsoAdd(114); End;
+      34 : Begin JsoAdd(92); JsoAdd(34); End;
+      92 : Begin JsoAdd(92); JsoAdd(92); End;
     Else
       If (C < 32) Or ((C >= $D800) And (C <= $DFFF) And Not
          (((C <= $DBFF) And (I + 1 < N) And (JxSCh(S, I + 1) >= $DC00) And (JxSCh(S, I + 1) <= $DFFF)) Or
           ((C >= $DC00) And (I > 0) And (JxSCh(S, I - 1) >= $D800) And (JxSCh(S, I - 1) <= $DBFF)))) Then
       Begin
-        LxBufAdd(92); LxBufAdd(117);
-        LxBufAdd(Ord(Hex[1 + (C Shr 12)])); LxBufAdd(Ord(Hex[1 + ((C Shr 8) And 15)]));
-        LxBufAdd(Ord(Hex[1 + ((C Shr 4) And 15)])); LxBufAdd(Ord(Hex[1 + (C And 15)]));
+        JsoAdd(92); JsoAdd(117);
+        JsoAdd(Ord(Hex[1 + (C Shr 12)])); JsoAdd(Ord(Hex[1 + ((C Shr 8) And 15)]));
+        JsoAdd(Ord(Hex[1 + ((C Shr 4) And 15)])); JsoAdd(Ord(Hex[1 + (C And 15)]));
       End
-      Else LxBufAdd(C);
+      Else JsoAdd(C);
     End;
     Inc(I);
   End;
-  LxBufAdd(34);
-  JsoQuote := LxBufStr;
+  JsoAdd(34);
 End;
 
-Function JsoProp(Holder, Key : LongInt; Var R : LongInt) : Boolean; Forward;
+{ chaine entre guillemets (pour qui en a besoin hors stringify) }
+Function JsoQuote(S : LongInt) : LongInt;
+Var Start : LongInt;
+Begin
+  Start := JsoLen;
+  JsoQuoteTo(S);
+  JsoQuote := JsoTake(Start);
+End;
+
+Function JsoProp(Holder, Key : LongInt; Var Def : Boolean) : Boolean; Forward;
 
 Function JsoCycle(O : LongInt) : Boolean;
 Var I : LongInt;
@@ -400,8 +463,8 @@ Begin
   Inc(JsoDepth);
 End;
 
-Function JsoObject(O : LongInt; Var R : LongInt) : Boolean;
-Var Stepback, Keys, I, N, K, S, Res, Cnt : LongInt; KV : TJx;
+Function JsoObject(O : LongInt) : Boolean;
+Var Stepback, I, N, K, Cnt, Mark, Open : LongInt; KV : TJx; Def : Boolean;
 Begin
   JsoObject := False;
   If JsoCycle(O) Then Exit;
@@ -422,38 +485,39 @@ Begin
     If Not JxEnumOwn(O, 0, KV) Then Exit;
   End;
   N := JxElNum(KV.P);
-  Res := JxAt[A_EMPTY];
+  JsoAdd(123);
+  Open := JsoLen;
   Cnt := 0;
   For I := 0 To N - 1 Do
   Begin
     K := JxAtom(JxEl(KV.P, I)^.P);
-    If Not JsoProp(O, K, S) Then Exit;
-    If S = 0 Then Continue;
-    If Cnt > 0 Then
+    Mark := JsoLen;
+    If Cnt > 0 Then JsoAdd(44);
+    If JxSLen(JsoGap) > 0 Then
     Begin
-      If JxSLen(JsoGap) = 0 Then Res := JxConcat(Res, JxCharStr(44))
-      Else Res := JxConcat(Res, JxConcat(JxStrP(','#10), JsoIndent));
+      JsoAdd(10);
+      JsoAddStr(JsoIndent);
     End;
-    Res := JxConcat(Res, JsoQuote(K));
-    Res := JxConcat(Res, JxCharStr(58));
-    If JxSLen(JsoGap) > 0 Then Res := JxConcat(Res, JxCharStr(32));
-    Res := JxConcat(Res, S);
-    Inc(Cnt);
+    JsoQuoteTo(K);
+    JsoAdd(58);
+    If JxSLen(JsoGap) > 0 Then JsoAdd(32);
+    If Not JsoProp(O, K, Def) Then Exit;
+    If Def Then Inc(Cnt) Else JsoLen := Mark;
   End;
-  If Cnt = 0 Then R := JxStrP('{}')
-  Else If JxSLen(JsoGap) = 0 Then R := JxCat3(JxCharStr(123), Res, JxCharStr(125))
-  Else
+  If (Cnt > 0) And (JxSLen(JsoGap) > 0) Then
   Begin
-    R := JxCat3(JxConcat(JxStrP('{'#10), JsoIndent), Res, JxConcat(JxCharStr(10), Stepback));
-    R := JxConcat(R, JxCharStr(125));
+    JsoAdd(10);
+    JsoAddStr(Stepback);
   End;
+  If Cnt = 0 Then JsoLen := Open;
+  JsoAdd(125);
   Dec(JsoDepth);
   JsoIndent := Stepback;
-  JsoObject := True;
+  JsoObject := Not JxExc;
 End;
 
-Function JsoArray(O : LongInt; Var R : LongInt) : Boolean;
-Var Stepback, S, Res : LongInt; Len, K : Double;
+Function JsoArray(O : LongInt) : Boolean;
+Var Stepback : LongInt; Len, K : Double; Def : Boolean;
 Begin
   JsoArray := False;
   If JsoCycle(O) Then Exit;
@@ -466,38 +530,37 @@ Begin
   Stepback := JsoIndent;
   JsoIndent := JxConcat(JsoIndent, JsoGap);
   If Not JxLenOf(O, Len) Then Exit;
-  Res := JxAt[A_EMPTY];
+  JsoAdd(91);
   K := 0;
   While K < Len Do
   Begin
-    If Not JsoProp(O, JxNumKey(K), S) Then Exit;
-    If S = 0 Then S := JxAt[A_NULL];
-    If K > 0 Then
+    If K > 0 Then JsoAdd(44);
+    If JxSLen(JsoGap) > 0 Then
     Begin
-      If JxSLen(JsoGap) = 0 Then Res := JxConcat(Res, JxCharStr(44))
-      Else Res := JxConcat(Res, JxConcat(JxStrP(','#10), JsoIndent));
+      JsoAdd(10);
+      JsoAddStr(JsoIndent);
     End;
-    Res := JxConcat(Res, S);
+    If Not JsoProp(O, JxNumKey(K), Def) Then Exit;
+    If Not Def Then JsoAddStr(JxAt[A_NULL]);
     K := K + 1;
   End;
-  If Len = 0 Then R := JxStrP('[]')
-  Else If JxSLen(JsoGap) = 0 Then R := JxCat3(JxCharStr(91), Res, JxCharStr(93))
-  Else
+  If (Len > 0) And (JxSLen(JsoGap) > 0) Then
   Begin
-    R := JxCat3(JxConcat(JxStrP('['#10), JsoIndent), Res, JxConcat(JxCharStr(10), Stepback));
-    R := JxConcat(R, JxCharStr(93));
+    JsoAdd(10);
+    JsoAddStr(Stepback);
   End;
+  JsoAdd(93);
   Dec(JsoDepth);
   JsoIndent := Stepback;
-  JsoArray := True;
+  JsoArray := Not JxExc;
 End;
 
-{ SerializeJSONProperty : R = 0 si indefini }
-Function JsoProp(Holder, Key : LongInt; Var R : LongInt) : Boolean;
+{ SerializeJSONProperty : ecrit la valeur ; Def = False si indefinie }
+Function JsoProp(Holder, Key : LongInt; Var Def : Boolean) : Boolean;
 Var V, F, X, HV, KS : TJx; IsArr : Boolean; D : Double; S : LongInt; Args : Array[0..1] Of TJx;
 Begin
   JsoProp := False;
-  R := 0;
+  Def := False;
   If Not JxGet(Holder, Key, V) Then Exit;
   If (V.K = JX_OBJ) Or (V.K = JX_BIGINT) Then
   Begin
@@ -533,11 +596,12 @@ Begin
       JC_BIGINTOBJ : V := JxSlot(V.P, 0)^;
     End;
   End;
+  Def := True;
   Case V.K Of
-    JX_NULL : R := JxAt[A_NULL];
-    JX_BOOL : If V.N <> 0 Then R := JxAt[A_TRUE] Else R := JxAt[A_FALSE];
-    JX_STR : R := JsoQuote(V.P);
-    JX_NUM : If JxIsFinite(V.N) Then R := JxNumToStr(V.N) Else R := JxAt[A_NULL];
+    JX_NULL : JsoAddStr(JxAt[A_NULL]);
+    JX_BOOL : If V.N <> 0 Then JsoAddStr(JxAt[A_TRUE]) Else JsoAddStr(JxAt[A_FALSE]);
+    JX_STR : JsoQuoteTo(V.P);
+    JX_NUM : If JxIsFinite(V.N) Then JsoAddStr(JxNumToStr(V.N)) Else JsoAddStr(JxAt[A_NULL]);
     JX_BIGINT :
       Begin
         JxThrowType('Do not know how to serialize a BigInt');
@@ -550,17 +614,20 @@ Begin
         If JxExc Then Exit;
         If IsArr Then
         Begin
-          If Not JsoArray(V.P, R) Then Exit;
+          If Not JsoArray(V.P) Then Exit;
         End
-        Else If Not JsoObject(V.P, R) Then Exit;
-      End;
+        Else If Not JsoObject(V.P) Then Exit;
+      End
+      Else Def := False;
+  Else
+    Def := False;
   End;
-  JsoProp := True;
+  JsoProp := Not JxExc;
 End;
 
 Procedure NatJsonStringify(Argc, Argv : LongInt; Var This_, R : TJx);
 Var Rep, Sp, V, X : TJx; Wrapper, S, I, Pl : LongInt; Len, K, D : Double; Ok, IsArr : Boolean;
-    SaveStack, SaveDepth, SaveIndent, SaveGap, SavePl : LongInt; SaveRep : TJx;
+    SaveStack, SaveDepth, SaveIndent, SaveGap, SavePl, Start : LongInt; SaveRep : TJx; Def : Boolean;
 Begin
   SaveStack := JsoStack; SaveDepth := JsoDepth; SaveIndent := JsoIndent; SaveGap := JsoGap;
   SavePl := JsoPropList; SaveRep := JsoReplacer;
@@ -639,8 +706,13 @@ Begin
   Begin
     Wrapper := JxNewObject;
     JxCreateData(Wrapper, JxAt[A_EMPTY], JxArg(Argc, Argv, 0)^);
-    If JsoProp(Wrapper, JxAt[A_EMPTY], S) Then
+    Start := JsoLen;
+    If JsoProp(Wrapper, JxAt[A_EMPTY], Def) And Def Then
+    Begin
+      S := JsoTake(Start);
       If S <> 0 Then JxStrV(R, S);
+    End;
+    JsoLen := Start;
   End;
   JsoStack := SaveStack; JsoDepth := SaveDepth; JsoIndent := SaveIndent; JsoGap := SaveGap;
   JsoPropList := SavePl; JsoReplacer := SaveRep;
@@ -654,6 +726,7 @@ Begin
   JxDefMethod(J, 'stringify', NatJsonStringify, 3);
   JxDefStr(J, JxWks[JW_TOSTRINGTAG], JxAtomP('JSON'), JP_C);
   JxDefGlobal('JSON', J);
+  JsoBuf := 0; JsoLen := 0; JsoCap := 0;
   JxRoot(LongInt(@JsoStack), 1, 1);
   JxRoot(LongInt(@JsnSrc), 1, 1);
   JxRoot(LongInt(@JsoIndent), 1, 1);

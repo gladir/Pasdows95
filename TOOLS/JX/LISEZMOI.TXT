@@ -52,4 +52,4 @@ et TESTS/probe.js (46 expressions) ; jx.exe (WPC, dans Pasdows 95, avec
 -o fichier pour la sortie) doit donner exactement la meme sortie que jx.
 
 Mesure test262 (novembre 2026, sans Intl, ni propositions non finies) :
-environ 95 % des tests du langage et des objets predefinis.
+97,5 % des tests du langage et des objets predefinis (39 483 sur 40 482).

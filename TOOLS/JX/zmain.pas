@@ -171,6 +171,15 @@ Begin
   Else If Nl Then WriteLn(B) Else Write(B);
 End;
 
+Var HostTicks, HostMaxTicks : LongInt;
+
+{ -ticks N : arret du script apres N appels du crochet (essais) }
+Procedure HostTick;
+Begin
+  Inc(HostTicks);
+  If (HostMaxTicks > 0) And (HostTicks >= HostMaxTicks) Then JxStopReq := True;
+End;
+
 Procedure HostPrint(S : LongInt);
 Var I, C : LongInt; B : String;
 Begin
@@ -190,7 +199,7 @@ Begin
   HostOut(B, True);
 End;
 
-Var I, Src, Prog, S : LongInt; R, V : TJx; Mode, Fn, BasePath : String; IsMod : Boolean;
+Var I, K, NReset, Src, Prog, S : LongInt; R, V : TJx; Mode, Fn, BasePath : String; IsMod : Boolean;
 BEGIN
   JxStackTop := JxGetSp;
   asm push 639; fldcw word ptr [esp]; pop eax; end;
@@ -215,7 +224,7 @@ BEGIN
     Halt(0);
   End;
   { execution : jx [-module] fichier.js [-base chemin] }
-  IsMod := False; Fn := ''; BasePath := '';
+  IsMod := False; Fn := ''; BasePath := ''; NReset := 0;
   I := 1;
   While I <= ParamCount Do
   Begin
@@ -225,6 +234,17 @@ BEGIN
       Inc(I);
       BasePath := ParamStr(I);
     End
+    Else If ParamStr(I) = '-reset' Then
+    Begin
+      Inc(I);
+      Val(ParamStr(I), NReset, K);
+    End
+    Else If ParamStr(I) = '-ticks' Then
+    Begin
+      Inc(I);
+      Val(ParamStr(I), HostMaxTicks, K);
+      JxTickHook := HostTick;
+    End
     Else If ParamStr(I) = '-o' Then
     Begin
       Inc(I);
@@ -233,6 +253,19 @@ BEGIN
     End
     Else Fn := ParamStr(I);
     Inc(I);
+  End;
+  { -reset N : N pages successives (moteur remis a neuf, meme memoire) }
+  While NReset > 0 Do
+  Begin
+    Src := ReadSrc(Fn);
+    If JxRunScript(Src, R) Then JxRunJobs;
+    JxExc := False;
+    JxEngineInit;
+    JxPrintHook := HostPrint;
+    JxNowHook := HostNow;
+    Host262;
+    WriteLn('#TAS ', JxHeapTotal, ' regions ', JxNReg);
+    Dec(NReset);
   End;
   Src := ReadSrc(Fn);
   If Src = 0 Then

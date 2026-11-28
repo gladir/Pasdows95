@@ -73,10 +73,12 @@ Begin
       { exception : gestionnaire de la trame ou trame appelante }
       JxFr[Fi].Pc := Pc;
       Repeat
-        If JxFindHandler(Fi) Then Break;
+        { arret par l'hote : ni catch, ni finally, ni rejet de promesse }
+        If Not JxTerm Then
+          If JxFindHandler(Fi) Then Break;
         Bl := (JxFr[Fi].Flags And FR_BASE) <> 0;
         Idx := JxFr[Fi].Bp - 2;
-        If (JxFr[Fi].Flags And (FR_GEN Or FR_ASYNC)) <> 0 Then
+        If ((JxFr[Fi].Flags And (FR_GEN Or FR_ASYNC)) <> 0) And Not JxTerm Then
           If JxGenThrow(Fi, R) Then
           Begin
             { async : la promesse est rejetee, l'appelant recoit la promesse }
@@ -435,7 +437,27 @@ Begin
           If Bl Or (JxNFr <= Base) Then Exit;
           Reload := True;
         End;
-      OP_JMP : Pc := PJxL(Bc + Pc * 4)^;
+      OP_JMP :
+        Begin
+          I := PJxL(Bc + Pc * 4)^;
+          If I < Pc Then
+          Begin
+            { saut arriere (boucle) : budget, crochet de l'hote, arret }
+            Dec(JxSteps);
+            If (JxSteps <= 0) Or JxTerm Then
+            Begin
+              JxSteps := JX_TICK;
+              JxTickHook;
+              If JxStopReq Or JxTerm Then
+              Begin
+                JxStopReq := False; JxTerm := True;
+                JxThrowRange('script interrompu');
+                Continue;
+              End;
+            End;
+          End;
+          Pc := I;
+        End;
       OP_JF :
         Begin
           Dec(JxSp);
@@ -448,7 +470,27 @@ Begin
           Dec(JxSp);
           P := PJx(JxVs + JxSp * 16);
           If P^.K = JX_BOOL Then Bl := P^.N <> 0 Else Bl := JxToBool(P^);
-          If Bl Then Pc := PJxL(Bc + Pc * 4)^ Else Inc(Pc);
+          If Bl Then
+          Begin
+            I := PJxL(Bc + Pc * 4)^;
+            If I < Pc Then
+            Begin
+              Dec(JxSteps);
+              If (JxSteps <= 0) Or JxTerm Then
+              Begin
+                JxSteps := JX_TICK;
+                JxTickHook;
+                If JxStopReq Or JxTerm Then
+                Begin
+                  JxStopReq := False; JxTerm := True;
+                  JxThrowRange('script interrompu');
+                  Continue;
+                End;
+              End;
+            End;
+            Pc := I;
+          End
+          Else Inc(Pc);
         End;
       OP_JFK :
         If Not JxToBool(JxTop^) Then Pc := PJxL(Bc + Pc * 4)^ Else Inc(Pc);

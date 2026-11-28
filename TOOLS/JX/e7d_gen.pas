@@ -307,7 +307,7 @@ Procedure JxRunJobs;
 Var J, Cap, Cnt : LongInt;
 Begin
   Cnt := 0;
-  While (JxJobHead < JxJobTail) And Not JxStopReq Do
+  While (JxJobHead < JxJobTail) And Not JxStopReq And Not JxTerm Do
   Begin
     Cap := JxValsCap(JxJobs);
     J := JxValAt(JxJobs, JxJobHead Mod Cap)^.P;

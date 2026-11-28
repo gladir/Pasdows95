@@ -169,6 +169,15 @@ Begin
   Else If Nl Then WriteLn(B) Else Write(B);
 End;
 
+Var HostTicks, HostMaxTicks : LongInt;
+
+{ -ticks N : arret du script apres N appels du crochet (essais) }
+Procedure HostTick;
+Begin
+  Inc(HostTicks);
+  If (HostMaxTicks > 0) And (HostTicks >= HostMaxTicks) Then JxStopReq := True;
+End;
+
 Procedure HostPrint(S : LongInt);
 Var I, C : LongInt; B : String;
 Begin
@@ -214,7 +223,7 @@ Begin
 End;
 
 
-Var I, Src, Prog, S : LongInt; R, V : TJx; Mode, Fn, BasePath : String; IsMod, Dbg : Boolean;
+Var I, K, Src, Prog, S : LongInt; R, V : TJx; Mode, Fn, BasePath : String; IsMod, Dbg : Boolean;
 BEGIN
   JxStackTop := JxGetSp + 128;
   asm push 639; fldcw word ptr [esp]; pop eax; end;
@@ -250,6 +259,12 @@ BEGIN
       BasePath := ParamStr(I);
     End
     Else If ParamStr(I) = '-dbg' Then Dbg := True
+    Else If ParamStr(I) = '-ticks' Then
+    Begin
+      Inc(I);
+      Val(ParamStr(I), HostMaxTicks, K);
+      JxTickHook := HostTick;
+    End
     Else If ParamStr(I) = '-o' Then
     Begin
       Inc(I);

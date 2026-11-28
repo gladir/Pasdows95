@@ -26,7 +26,12 @@ Var
   JxNatDepth : LongInt;            { recursion Pascal (natifs -> JS) }
   JxWithDesc, JxSymFields, JxSymStaticFields, JxSymPrivBrand : LongInt;
   JxSteps : LongInt;               { budget (arret des boucles infinies) }
-  JxStopReq : Boolean;
+  JxStopReq : Boolean;             { arret demande par l'hote (JxTickHook) }
+  JxTerm : Boolean;                { arret en cours : non rattrapable }
+  JxTickHook : Procedure;          { appele tous les JX_TICK sauts arriere }
+
+Const
+  JX_TICK = 20000;
 
 Procedure JxRun(Base : LongInt); Forward;
 Function JxGetAsyncIterator(Var V : TJx; Var It, Nx : TJx) : Boolean; Forward;

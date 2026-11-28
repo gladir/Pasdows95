@@ -253,11 +253,17 @@ Begin
 End;
 
 Procedure JxHeapInit;
-Var K, S, C : LongInt;
+Var K, S, C, Keep : LongInt;
 Begin
+  { deuxieme appel (nouvelle page du navigateur) : les regions, la table
+    des morceaux et la zone de travail deja obtenues sont reprises et
+    remises a zero, sans nouvelle demande au systeme }
+  Keep := 0;
+  If JxChTab <> 0 Then Keep := JxNReg;
   JxNReg := 0; JxRootN := 0; JxNoGc := 0; JxOutOfMem := False; JxHeapTotal := 0;
   JxAllocBytes := 0; JxGcLimit := 4194304; JxLiveBytes := 0; JxGcCount := 0;
-  JxChTab := MemAlloc(65536 * 4);
+  If JxChTab = 0 Then JxChTab := MemAlloc(65536 * 4)
+  Else JxZero(JxChTab, 65536 * 4);
   { classes de tailles (multiples de 8) }
   S := 16; C := 0;
   While C < JX_NCLS Do
@@ -287,11 +293,20 @@ Begin
   Begin
     JxFreeHd[K] := 0; JxCurCh[K] := 0;
   End;
-  JxNewRegion(JX_REGCH);
+  If Keep > 0 Then
+  Begin
+    JxNReg := Keep;
+    For K := 0 To Keep - 1 Do
+    Begin
+      JxZero(JxRegB[K], JxRegN[K] * JX_CH);
+      JxHeapTotal := JxHeapTotal + JxRegN[K] * JX_CH;
+    End;
+  End
+  Else JxNewRegion(JX_REGCH);
   JxMkCap := 16384;
   JxMkStk := JxRawAlloc(JxMkCap * 4);
   JxMkN := 0;
-  JxScratch := MemAlloc(1048576);
+  If JxScratch = 0 Then JxScratch := MemAlloc(1048576);
 End;
 
 { adresse quelconque -> debut de sa cellule vivante (0 : aucune) }
