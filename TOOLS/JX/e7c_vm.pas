@@ -72,6 +72,11 @@ Begin
     Begin
       { exception : gestionnaire de la trame ou trame appelante }
       JxFr[Fi].Pc := Pc;
+      If Not JxExcLineSet Then
+      Begin
+        JxExcLine := JxFrLine(Fi);
+        JxExcLineSet := True;
+      End;
       Repeat
         { arret par l'hote : ni catch, ni finally, ni rejet de promesse }
         If Not JxTerm Then
@@ -1572,7 +1577,7 @@ Begin
           End;
           Reload := True;
         End;
-      OP_NOP, OP_DEBUGGER, OP_LINE : ;
+      OP_NOP, OP_DEBUGGER, OP_SRCLINE : ;
     Else
       JxThrowErr(JI_ERRPROTO, 'Bytecode inconnu ' + IStr(Op) + ' pc=' + IStr(Pc) + ' bc=' + IStr(Bc) +
         ' code=' + IStr(JxFr[Fi].Code) + ' len=' + IStr(PJxL(JxFr[Fi].Code + JK_BCLEN)^) + ' fr=' + IStr(Fi) +

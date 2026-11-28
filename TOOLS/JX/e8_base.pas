@@ -112,12 +112,12 @@ End;
 { ToPropertyDescriptor }
 Function JxToDesc(Var V : TJx; Var D : TJxDesc) : Boolean;
 Var O : LongInt; X : TJx;
-Function Field(K : LongInt; Var R : TJx) : Boolean;
+Function JxDescField(K : LongInt; Var R : TJx) : Boolean;
 Begin
-  Field := False;
+  JxDescField := False;
   If JxHasProp(O, K) Then
   Begin
-    If JxGet(O, K, R) Then Field := True;
+    If JxGet(O, K, R) Then JxDescField := True;
   End;
 End;
 Begin
@@ -129,31 +129,31 @@ Begin
     Exit;
   End;
   O := V.P;
-  If Field(JxAt[A_ENUMERABLE], X) Then
+  If JxDescField(JxAt[A_ENUMERABLE], X) Then
   Begin
     D.Fl := D.Fl Or JD_E;
     If JxToBool(X) Then D.A := D.A Or JP_E;
   End;
   If JxExc Then Exit;
-  If Field(JxAt[A_CONFIGURABLE], X) Then
+  If JxDescField(JxAt[A_CONFIGURABLE], X) Then
   Begin
     D.Fl := D.Fl Or JD_C;
     If JxToBool(X) Then D.A := D.A Or JP_C;
   End;
   If JxExc Then Exit;
-  If Field(JxAt[A_VALUE], X) Then
+  If JxDescField(JxAt[A_VALUE], X) Then
   Begin
     D.Fl := D.Fl Or JD_VALUE;
     D.V := X;
   End;
   If JxExc Then Exit;
-  If Field(JxAt[A_WRITABLE], X) Then
+  If JxDescField(JxAt[A_WRITABLE], X) Then
   Begin
     D.Fl := D.Fl Or JD_W;
     If JxToBool(X) Then D.A := D.A Or JP_W;
   End;
   If JxExc Then Exit;
-  If Field(JxAt[A_GET], X) Then
+  If JxDescField(JxAt[A_GET], X) Then
   Begin
     If Not JxIsCallable(X) And (X.K <> JX_UNDEF) Then
     Begin
@@ -164,7 +164,7 @@ Begin
     D.G := X;
   End;
   If JxExc Then Exit;
-  If Field(JxAt[A_SET], X) Then
+  If JxDescField(JxAt[A_SET], X) Then
   Begin
     If Not JxIsCallable(X) And (X.K <> JX_UNDEF) Then
     Begin
@@ -1422,15 +1422,15 @@ End;
 
 Procedure JxUriDecode(Argc, Argv : LongInt; Var R : TJx; Component : Boolean);
 Var S, I, N, C, B, K, J, Cp, Min, X, St : LongInt;
-Function HexAt(P : LongInt) : LongInt;
+Function JxUriHexAt(P : LongInt) : LongInt;
 Var H, L : LongInt;
 Begin
-  HexAt := -1;
+  JxUriHexAt := -1;
   If (P + 2 >= N + 1) Or (JxSCh(S, P) <> 37) Then Exit;
   If P + 2 >= N Then Exit;
   H := LxHexVal(JxSCh(S, P + 1)); L := LxHexVal(JxSCh(S, P + 2));
   If (H < 0) Or (L < 0) Then Exit;
-  HexAt := H * 16 + L;
+  JxUriHexAt := H * 16 + L;
 End;
 Begin
   If Not JxToStr(JxArg(Argc, Argv, 0)^, S) Then Exit;
@@ -1447,7 +1447,7 @@ Begin
       Continue;
     End;
     St := I;
-    B := HexAt(I);
+    B := JxUriHexAt(I);
     If B < 0 Then
     Begin
       JxThrowErr(JI_URIERR, 'URI malformed');
@@ -1485,7 +1485,7 @@ Begin
     End;
     For J := 1 To K - 1 Do
     Begin
-      X := HexAt(I);
+      X := JxUriHexAt(I);
       If (X < 0) Or ((X And $C0) <> $80) Then
       Begin
         JxThrowErr(JI_URIERR, 'URI malformed');
@@ -1585,7 +1585,7 @@ End;
 
 Procedure JxInitErrors;
 Var Ep, F, P, I, ErrCtor : LongInt;
-Procedure NE(Idx : LongInt; Name : String);
+Procedure JxNatErrDef(Idx : LongInt; Name : String);
 Var C, Pr : LongInt;
 Begin
   Pr := JxObjNew(JC_OBJECT, Ep);
@@ -1605,12 +1605,12 @@ Begin
   JxDefStr(Ep, JxAt[A_MESSAGE], JxAt[A_EMPTY], JP_WC);
   JxDefMethod(Ep, 'toString', NatErrorToString, 0);
   JxDefGlobal('Error', ErrCtor);
-  NE(JI_TYPEERR, 'TypeError');
-  NE(JI_RANGEERR, 'RangeError');
-  NE(JI_REFERR, 'ReferenceError');
-  NE(JI_SYNTAXERR, 'SyntaxError');
-  NE(JI_EVALERR, 'EvalError');
-  NE(JI_URIERR, 'URIError');
+  JxNatErrDef(JI_TYPEERR, 'TypeError');
+  JxNatErrDef(JI_RANGEERR, 'RangeError');
+  JxNatErrDef(JI_REFERR, 'ReferenceError');
+  JxNatErrDef(JI_SYNTAXERR, 'SyntaxError');
+  JxNatErrDef(JI_EVALERR, 'EvalError');
+  JxNatErrDef(JI_URIERR, 'URIError');
   { AggregateError }
   P := JxObjNew(JC_OBJECT, Ep);
   JxIntr[JI_AGGERR] := P;

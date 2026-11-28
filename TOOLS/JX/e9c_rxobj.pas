@@ -367,7 +367,7 @@ Procedure NatRxSticky(Argc, Argv : LongInt; Var This_, R : TJx); Begin JxRxFlagG
 
 Procedure NatRxFlags(Argc, Argv : LongInt; Var This_, R : TJx);
 Var S : String; V : TJx;
-Procedure T(K : LongInt; C : Char);
+Procedure RxFlagDef(K : LongInt; C : Char);
 Begin
   If JxExc Then Exit;
   If JxGet(This_.P, K, V) Then
@@ -380,9 +380,9 @@ Begin
     Exit;
   End;
   S := '';
-  T(JxAt[A_HASINDICES], 'd'); T(JxAt[A_GLOBAL], 'g'); T(JxAt[A_IGNORECASE], 'i');
-  T(JxAt[A_MULTILINE], 'm'); T(JxAt[A_DOTALL], 's'); T(JxAt[A_UNICODE], 'u');
-  T(JxAt[A_UNICODESETS], 'v'); T(JxAt[A_STICKY], 'y');
+  RxFlagDef(JxAt[A_HASINDICES], 'd'); RxFlagDef(JxAt[A_GLOBAL], 'g'); RxFlagDef(JxAt[A_IGNORECASE], 'i');
+  RxFlagDef(JxAt[A_MULTILINE], 'm'); RxFlagDef(JxAt[A_DOTALL], 's'); RxFlagDef(JxAt[A_UNICODE], 'u');
+  RxFlagDef(JxAt[A_UNICODESETS], 'v'); RxFlagDef(JxAt[A_STICKY], 'y');
   If Not JxExc Then JxStrV(R, JxStrP(S));
 End;
 

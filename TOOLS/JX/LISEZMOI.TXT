@@ -41,6 +41,19 @@ Organisation
   zmain       hote de test Linux (print, $262, modules sur disque)
   zmain_w     le meme hote pour WPC -CW32
 
+Dans le navigateur
+------------------
+  APPS/BROWSER.PAS contient le moteur (insere par SPLICE.py entre les
+  marqueurs { >>> JX moteur } et { <<< JX moteur }, avec JXHOST defini)
+  et la liaison avec le navigateur (prefixe Bw) : chaque noeud du
+  document a son objet JavaScript (TNode.Js), dont les prototypes Node,
+  Element, HTMLElement, HTMLInputElement... portent des accesseurs et
+  methodes natifs ; le reste des API Web (evenements, classList,
+  dataset, style, URL, location, history, console, stockage, minuteurs,
+  XMLHttpRequest, fetch...) est ecrit en JavaScript dans bw_prelude.js,
+  insere lui aussi par SPLICE.py. Apres toute modification du moteur ou
+  du prelude : python3 TOOLS/JX/SPLICE.py.
+
 Banc d'essai
 ------------
   FPC=ppc386 W=/tmp/jx bash BUILD.sh        (jx ; -w : jx.exe par WPC)

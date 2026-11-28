@@ -6,7 +6,7 @@ Begin
   Assign(F, Fn); Reset(F, 1);
   If IOResult <> 0 Then Exit;
   N := FileSize(F);
-  Buf := Pointer(MemAlloc(N + 4));
+  Buf := Pointer(JxMemAlloc(N + 4));
   BlockRead(F, Buf^, N);
   Close(F);
   B := LongInt(Buf);

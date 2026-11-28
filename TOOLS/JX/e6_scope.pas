@@ -35,7 +35,7 @@ Const
   OP_BINDTHIS = 144; OP_CHKTHIS = 145; OP_SUPERCALLSP = 146; OP_ITERDONE = 147; OP_PICK = 148;
   OP_ASYNCITER = 149; OP_TOPROPKEY = 150; OP_GETPRIVM = 151; OP_THROWREF = 152; OP_IMPORT = 153;
   OP_CHKCLASSPROTO = 154; OP_SETHOME = 155; OP_RESUMEMODE = 156; OP_ASYNCRET = 157;
-  OP_GENRET = 158; OP_ITERRESULT = 159; OP_LINE = 160; OP_CHKCALLABLE = 161; OP_STRICTSET = 162;
+  OP_GENRET = 158; OP_ITERRESULT = 159; OP_SRCLINE = 160; OP_CHKCALLABLE = 161; OP_STRICTSET = 162;
   OP_DEFGETI = 163; OP_DEFSETI = 164; OP_DEFMETHODI = 165; OP_GETSUPERI = 166; OP_SETSUPERI = 167;
   OP_INITCLASSFLD = 168; OP_DELSUPER = 169; OP_FINALLYRET = 170; OP_CHKITERRES = 171;
   OP_ASYNCYIELD = 172; OP_POPN = 173; OP_GETREST = 174; OP_NOP = 175; OP_DEFFIELDI = 176;
@@ -85,7 +85,7 @@ Var
   ScEvalEnv : LongInt;                 { environnement d'un eval direct }
   ScCur : LongInt;                 { portee courante (analyse) }
 
-Function ScAlloc(N : LongInt) : LongInt;
+Function ScNodeAlloc(N : LongInt) : LongInt;
 Var B, P : LongInt;
 Begin
   If JnArP + N > JnArEnd Then
@@ -98,13 +98,13 @@ Begin
   P := JnArP;
   JnArP := JnArP + ((N + 7) And Not 7);
   JxZero(P, N);
-  ScAlloc := P;
+  ScNodeAlloc := P;
 End;
 
 Function ScNew(Kind, Parent, Node : LongInt) : LongInt;
 Var S : LongInt;
 Begin
-  S := ScAlloc(SizeOf(TJsc));
+  S := ScNodeAlloc(SizeOf(TJsc));
   PJsc(S)^.Kind := Kind; PJsc(S)^.Parent := Parent; PJsc(S)^.Node := Node;
   If (Kind = SC_FUNC) Or (Kind = SC_SCRIPT) Or (Kind = SC_EVAL) Then PJsc(S)^.Fn := S
   Else If Parent <> 0 Then PJsc(S)^.Fn := PJsc(Parent)^.Fn;
@@ -132,7 +132,7 @@ End;
 Function ScAdd(S, Name, Kind, Node : LongInt) : LongInt;
 Var B, L : LongInt;
 Begin
-  B := ScAlloc(SizeOf(TJbd));
+  B := ScNodeAlloc(SizeOf(TJbd));
   PJbd(B)^.Name := Name; PJbd(B)^.Kind := Kind; PJbd(B)^.Scope := S; PJbd(B)^.Node := Node;
   PJbd(B)^.Reg := -1; PJbd(B)^.Slot := -1;
   { ordre de declaration conserve }

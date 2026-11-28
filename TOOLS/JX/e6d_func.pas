@@ -4,33 +4,33 @@
 
 Procedure CgInitEff;
 Var I : LongInt;
-Procedure E(Op, D : LongInt);
+Procedure CgEffDef(Op, D : LongInt);
 Begin
   JxStkEff[Op] := D;
 End;
 Begin
   For I := 0 To 255 Do JxStkEff[I] := 0;
-  E(OP_GETR, 1); E(OP_PUTR, -1); E(OP_CONST, 1); E(OP_JF, -1); E(OP_POP, -1); E(OP_DUP, 1);
-  E(OP_INT, 1); E(OP_GETE, 1); E(OP_GETI, -1); E(OP_SETP, -1); E(OP_SETI, -2); E(OP_ADD, -1);
-  E(OP_SUB, -1); E(OP_LT, -1); E(OP_SEQ, -1); E(OP_JT, -1); E(OP_GETG, 1); E(OP_UNDEF, 1);
-  E(OP_NULL, 1); E(OP_TRUE, 1); E(OP_FALSE, 1); E(OP_THIS, 1); E(OP_RET, -1); E(OP_GETRC, 1);
-  E(OP_GETEC, 1); E(OP_MUL, -1); E(OP_DIV, -1); E(OP_MOD, -1); E(OP_POW, -1); E(OP_SHL, -1);
-  E(OP_SAR, -1); E(OP_SHR, -1); E(OP_BAND, -1); E(OP_BOR, -1); E(OP_BXOR, -1); E(OP_EQ, -1);
-  E(OP_NE, -1); E(OP_SNE, -1); E(OP_GT, -1); E(OP_LE, -1); E(OP_GE, -1); E(OP_INSTANCEOF, -1);
-  E(OP_IN, -1); E(OP_OVER, 1); E(OP_DUP2, 2); E(OP_NEWOBJ, 1); E(OP_NEWARR, 1); E(OP_ARRPUSH, -1);
-  E(OP_ARRSPREAD, -1); E(OP_DEFP, -1); E(OP_DEFI, -2); E(OP_DEFGET, -1); E(OP_DEFSET, -1);
-  E(OP_SETPROTO, -1); E(OP_COPYDATA, -1); E(OP_FUNC, 1); E(OP_FUNCN, 1); E(OP_REGEXP, 1);
-  E(OP_TEMPLATE, 1); E(OP_THROW, -1); E(OP_CALLSPREAD, -2); E(OP_NEWSPREAD, -2); E(OP_DELI, -1);
-  E(OP_TYPEOFG, 1); E(OP_DELG, 1); E(OP_GETITER, 1); E(OP_ITERSTEP, 1); E(OP_ITERCLOSE, -2);
-  E(OP_FORINNEXT, 1); E(OP_EMPTY, 1); E(OP_ITERREST, 1); E(OP_OBJREST, -1); E(OP_DGET, 1);
-  E(OP_DTYPEOF, 1); E(OP_DDEL, 1); E(OP_DCALLREF, 2); E(OP_NEWTARGET, 1); E(OP_ARGUMENTS, 1);
-  E(OP_REST, 1); E(OP_CLASS, 1); E(OP_DEFMETHOD, -1); E(OP_DEFFIELD, -2); E(OP_GETSUPER, 1);
-  E(OP_GETPRIV, -1); E(OP_SETPRIV, -2); E(OP_INPRIV, -1); E(OP_NEWPRIV, 1); E(OP_YIELDSTAR, -1);
-  E(OP_CALLEE, 1); E(OP_HOME, 1); E(OP_GETARG, 1); E(OP_ITERNEXT, 1); E(OP_ITERVAL, 1);
-  E(OP_ITERDONE, -2); E(OP_PICK, 1); E(OP_ASYNCITER, 1); E(OP_DEFGETI, -2); E(OP_DEFSETI, -2);
-  E(OP_DEFMETHODI, -2); E(OP_SETSUPERI, -1); E(OP_DELSUPER, 1); E(OP_DTHIS, 1);
-  E(OP_DERIVEDRET, -2); E(OP_PUSHWITH, -1); E(OP_SETSUPER, -1); E(OP_YIELDRAW, -1); E(OP_ITERRETCALL, -1); E(OP_ITERDONEJ, 0);
-  E(OP_IMPORTMETA, 1); E(OP_MODPAUSE, 1); E(OP_IMPREF, 0);
+  CgEffDef(OP_GETR, 1); CgEffDef(OP_PUTR, -1); CgEffDef(OP_CONST, 1); CgEffDef(OP_JF, -1); CgEffDef(OP_POP, -1); CgEffDef(OP_DUP, 1);
+  CgEffDef(OP_INT, 1); CgEffDef(OP_GETE, 1); CgEffDef(OP_GETI, -1); CgEffDef(OP_SETP, -1); CgEffDef(OP_SETI, -2); CgEffDef(OP_ADD, -1);
+  CgEffDef(OP_SUB, -1); CgEffDef(OP_LT, -1); CgEffDef(OP_SEQ, -1); CgEffDef(OP_JT, -1); CgEffDef(OP_GETG, 1); CgEffDef(OP_UNDEF, 1);
+  CgEffDef(OP_NULL, 1); CgEffDef(OP_TRUE, 1); CgEffDef(OP_FALSE, 1); CgEffDef(OP_THIS, 1); CgEffDef(OP_RET, -1); CgEffDef(OP_GETRC, 1);
+  CgEffDef(OP_GETEC, 1); CgEffDef(OP_MUL, -1); CgEffDef(OP_DIV, -1); CgEffDef(OP_MOD, -1); CgEffDef(OP_POW, -1); CgEffDef(OP_SHL, -1);
+  CgEffDef(OP_SAR, -1); CgEffDef(OP_SHR, -1); CgEffDef(OP_BAND, -1); CgEffDef(OP_BOR, -1); CgEffDef(OP_BXOR, -1); CgEffDef(OP_EQ, -1);
+  CgEffDef(OP_NE, -1); CgEffDef(OP_SNE, -1); CgEffDef(OP_GT, -1); CgEffDef(OP_LE, -1); CgEffDef(OP_GE, -1); CgEffDef(OP_INSTANCEOF, -1);
+  CgEffDef(OP_IN, -1); CgEffDef(OP_OVER, 1); CgEffDef(OP_DUP2, 2); CgEffDef(OP_NEWOBJ, 1); CgEffDef(OP_NEWARR, 1); CgEffDef(OP_ARRPUSH, -1);
+  CgEffDef(OP_ARRSPREAD, -1); CgEffDef(OP_DEFP, -1); CgEffDef(OP_DEFI, -2); CgEffDef(OP_DEFGET, -1); CgEffDef(OP_DEFSET, -1);
+  CgEffDef(OP_SETPROTO, -1); CgEffDef(OP_COPYDATA, -1); CgEffDef(OP_FUNC, 1); CgEffDef(OP_FUNCN, 1); CgEffDef(OP_REGEXP, 1);
+  CgEffDef(OP_TEMPLATE, 1); CgEffDef(OP_THROW, -1); CgEffDef(OP_CALLSPREAD, -2); CgEffDef(OP_NEWSPREAD, -2); CgEffDef(OP_DELI, -1);
+  CgEffDef(OP_TYPEOFG, 1); CgEffDef(OP_DELG, 1); CgEffDef(OP_GETITER, 1); CgEffDef(OP_ITERSTEP, 1); CgEffDef(OP_ITERCLOSE, -2);
+  CgEffDef(OP_FORINNEXT, 1); CgEffDef(OP_EMPTY, 1); CgEffDef(OP_ITERREST, 1); CgEffDef(OP_OBJREST, -1); CgEffDef(OP_DGET, 1);
+  CgEffDef(OP_DTYPEOF, 1); CgEffDef(OP_DDEL, 1); CgEffDef(OP_DCALLREF, 2); CgEffDef(OP_NEWTARGET, 1); CgEffDef(OP_ARGUMENTS, 1);
+  CgEffDef(OP_REST, 1); CgEffDef(OP_CLASS, 1); CgEffDef(OP_DEFMETHOD, -1); CgEffDef(OP_DEFFIELD, -2); CgEffDef(OP_GETSUPER, 1);
+  CgEffDef(OP_GETPRIV, -1); CgEffDef(OP_SETPRIV, -2); CgEffDef(OP_INPRIV, -1); CgEffDef(OP_NEWPRIV, 1); CgEffDef(OP_YIELDSTAR, -1);
+  CgEffDef(OP_CALLEE, 1); CgEffDef(OP_HOME, 1); CgEffDef(OP_GETARG, 1); CgEffDef(OP_ITERNEXT, 1); CgEffDef(OP_ITERVAL, 1);
+  CgEffDef(OP_ITERDONE, -2); CgEffDef(OP_PICK, 1); CgEffDef(OP_ASYNCITER, 1); CgEffDef(OP_DEFGETI, -2); CgEffDef(OP_DEFSETI, -2);
+  CgEffDef(OP_DEFMETHODI, -2); CgEffDef(OP_SETSUPERI, -1); CgEffDef(OP_DELSUPER, 1); CgEffDef(OP_DTHIS, 1);
+  CgEffDef(OP_DERIVEDRET, -2); CgEffDef(OP_PUSHWITH, -1); CgEffDef(OP_SETSUPER, -1); CgEffDef(OP_YIELDRAW, -1); CgEffDef(OP_ITERRETCALL, -1); CgEffDef(OP_ITERDONEJ, 0);
+  CgEffDef(OP_IMPORTMETA, 1); CgEffDef(OP_MODPAUSE, 1); CgEffDef(OP_IMPREF, 0);
 End;
 
 { description d'une portee a environnement : VALS [n, nom0, genre0, ...] }

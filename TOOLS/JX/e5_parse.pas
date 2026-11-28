@@ -150,26 +150,26 @@ Begin
 End;
 
 Procedure PsInitKw;
-Procedure K(I : LongInt; S : String);
+Procedure PsKwDef(I : LongInt; S : String);
 Begin
   KW[I] := JxAtomP(S);
 End;
 Begin
-  K(K_BREAK, 'break'); K(K_CASE, 'case'); K(K_CATCH, 'catch'); K(K_CLASS, 'class');
-  K(K_CONST, 'const'); K(K_CONTINUE, 'continue'); K(K_DEBUGGER, 'debugger'); K(K_DEFAULT, 'default');
-  K(K_DELETE, 'delete'); K(K_DO, 'do'); K(K_ELSE, 'else'); K(K_ENUM, 'enum'); K(K_EXPORT, 'export');
-  K(K_EXTENDS, 'extends'); K(K_FALSE, 'false'); K(K_FINALLY, 'finally'); K(K_FOR, 'for');
-  K(K_FUNCTION, 'function'); K(K_IF, 'if'); K(K_IMPORT, 'import'); K(K_IN, 'in');
-  K(K_INSTANCEOF, 'instanceof'); K(K_NEW, 'new'); K(K_NULL, 'null'); K(K_RETURN, 'return');
-  K(K_SUPER, 'super'); K(K_SWITCH, 'switch'); K(K_THIS, 'this'); K(K_THROW, 'throw');
-  K(K_TRUE, 'true'); K(K_TRY, 'try'); K(K_TYPEOF, 'typeof'); K(K_VAR, 'var'); K(K_VOID, 'void');
-  K(K_WHILE, 'while'); K(K_WITH, 'with'); K(K_IMPLEMENTS, 'implements'); K(K_INTERFACE, 'interface');
-  K(K_LET, 'let'); K(K_PACKAGE, 'package'); K(K_PRIVATE, 'private'); K(K_PROTECTED, 'protected');
-  K(K_PUBLIC, 'public'); K(K_STATIC, 'static'); K(K_YIELD, 'yield'); K(K_AWAIT, 'await');
-  K(K_ASYNC, 'async'); K(K_OF, 'of'); K(K_GET, 'get'); K(K_SET, 'set'); K(K_TARGET, 'target');
-  K(K_META, 'meta'); K(K_FROM, 'from'); K(K_AS, 'as'); K(K_EVAL, 'eval'); K(K_ARGUMENTS, 'arguments');
-  K(K_CONSTRUCTOR, 'constructor'); K(K_PROTO, '__proto__'); K(K_USESTRICT, 'use strict');
-  K(K_ACCESSOR, 'accessor');
+  PsKwDef(K_BREAK, 'break'); PsKwDef(K_CASE, 'case'); PsKwDef(K_CATCH, 'catch'); PsKwDef(K_CLASS, 'class');
+  PsKwDef(K_CONST, 'const'); PsKwDef(K_CONTINUE, 'continue'); PsKwDef(K_DEBUGGER, 'debugger'); PsKwDef(K_DEFAULT, 'default');
+  PsKwDef(K_DELETE, 'delete'); PsKwDef(K_DO, 'do'); PsKwDef(K_ELSE, 'else'); PsKwDef(K_ENUM, 'enum'); PsKwDef(K_EXPORT, 'export');
+  PsKwDef(K_EXTENDS, 'extends'); PsKwDef(K_FALSE, 'false'); PsKwDef(K_FINALLY, 'finally'); PsKwDef(K_FOR, 'for');
+  PsKwDef(K_FUNCTION, 'function'); PsKwDef(K_IF, 'if'); PsKwDef(K_IMPORT, 'import'); PsKwDef(K_IN, 'in');
+  PsKwDef(K_INSTANCEOF, 'instanceof'); PsKwDef(K_NEW, 'new'); PsKwDef(K_NULL, 'null'); PsKwDef(K_RETURN, 'return');
+  PsKwDef(K_SUPER, 'super'); PsKwDef(K_SWITCH, 'switch'); PsKwDef(K_THIS, 'this'); PsKwDef(K_THROW, 'throw');
+  PsKwDef(K_TRUE, 'true'); PsKwDef(K_TRY, 'try'); PsKwDef(K_TYPEOF, 'typeof'); PsKwDef(K_VAR, 'var'); PsKwDef(K_VOID, 'void');
+  PsKwDef(K_WHILE, 'while'); PsKwDef(K_WITH, 'with'); PsKwDef(K_IMPLEMENTS, 'implements'); PsKwDef(K_INTERFACE, 'interface');
+  PsKwDef(K_LET, 'let'); PsKwDef(K_PACKAGE, 'package'); PsKwDef(K_PRIVATE, 'private'); PsKwDef(K_PROTECTED, 'protected');
+  PsKwDef(K_PUBLIC, 'public'); PsKwDef(K_STATIC, 'static'); PsKwDef(K_YIELD, 'yield'); PsKwDef(K_AWAIT, 'await');
+  PsKwDef(K_ASYNC, 'async'); PsKwDef(K_OF, 'of'); PsKwDef(K_GET, 'get'); PsKwDef(K_SET, 'set'); PsKwDef(K_TARGET, 'target');
+  PsKwDef(K_META, 'meta'); PsKwDef(K_FROM, 'from'); PsKwDef(K_AS, 'as'); PsKwDef(K_EVAL, 'eval'); PsKwDef(K_ARGUMENTS, 'arguments');
+  PsKwDef(K_CONSTRUCTOR, 'constructor'); PsKwDef(K_PROTO, '__proto__'); PsKwDef(K_USESTRICT, 'use strict');
+  PsKwDef(K_ACCESSOR, 'accessor');
 End;
 
 { --- utilitaires --- }

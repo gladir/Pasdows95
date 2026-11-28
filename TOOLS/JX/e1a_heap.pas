@@ -158,7 +158,7 @@ Begin
   If JxNReg >= JX_MAXREG Then Exit;
   N := JX_REGCH;
   If MinCh > N Then N := MinCh;
-  B := MemAlloc(N * JX_CH);
+  B := JxMemAlloc(N * JX_CH);
   If B = 0 Then
   Begin
     { moins gros }
@@ -166,7 +166,7 @@ Begin
     Begin
       N := MinCh;
       If N < 16 Then N := 16;
-      B := MemAlloc(N * JX_CH);
+      B := JxMemAlloc(N * JX_CH);
     End;
     If B = 0 Then Exit;
   End;
@@ -262,7 +262,7 @@ Begin
   If JxChTab <> 0 Then Keep := JxNReg;
   JxNReg := 0; JxRootN := 0; JxNoGc := 0; JxOutOfMem := False; JxHeapTotal := 0;
   JxAllocBytes := 0; JxGcLimit := 4194304; JxLiveBytes := 0; JxGcCount := 0;
-  If JxChTab = 0 Then JxChTab := MemAlloc(65536 * 4)
+  If JxChTab = 0 Then JxChTab := JxMemAlloc(65536 * 4)
   Else JxZero(JxChTab, 65536 * 4);
   { classes de tailles (multiples de 8) }
   S := 16; C := 0;
@@ -306,7 +306,7 @@ Begin
   JxMkCap := 16384;
   JxMkStk := JxRawAlloc(JxMkCap * 4);
   JxMkN := 0;
-  If JxScratch = 0 Then JxScratch := MemAlloc(1048576);
+  If JxScratch = 0 Then JxScratch := JxMemAlloc(1048576);
 End;
 
 { adresse quelconque -> debut de sa cellule vivante (0 : aucune) }

@@ -84,6 +84,8 @@ Var
   JxIdxAt : LongInt;               { atomes de 0 .. 1023 }
   JxExc : Boolean;                 { exception en cours }
   JxExcV : TJx;
+  JxExcLine : LongInt;             { ligne ou l'exception en cours est apparue }
+  JxExcLineSet : Boolean;
   JxUndefV : TJx;                  { constante undefined }
   JxStrict : Boolean;              { code appelant en mode strict (natifs) }
 
@@ -549,6 +551,7 @@ Procedure JxThrowV(Var V : TJx);
 Begin
   JxExc := True;
   JxExcV := V;
+  JxExcLineSet := False; JxExcLine := 0;
 End;
 
 Procedure JxThrowErr(ProtoI : LongInt; Msg : String);
@@ -1406,7 +1409,7 @@ End;
 
 Procedure JxObjInit;
 Var K : LongInt;
-Procedure A(I : LongInt; S : String);
+Procedure JxObjAtDef(I : LongInt; S : String);
 Begin
   JxAt[I] := JxAtomP(S);
 End;
@@ -1418,34 +1421,34 @@ Begin
   JxRoot(LongInt(@JxExcV), 1, 0);
   For K := 0 To JI_N - 1 Do JxIntr[K] := 0;
   JxIdxAt := JxRawAlloc(1024 * 4);
-  A(A_LENGTH, 'length'); A(A_PROTOTYPE, 'prototype'); A(A_CONSTRUCTOR, 'constructor');
-  A(A_NAME, 'name'); A(A_MESSAGE, 'message'); A(A_VALUE, 'value'); A(A_WRITABLE, 'writable');
-  A(A_GET, 'get'); A(A_SET, 'set'); A(A_ENUMERABLE, 'enumerable'); A(A_CONFIGURABLE, 'configurable');
-  A(A_TOSTRING, 'toString'); A(A_VALUEOF, 'valueOf'); A(A_CALLEE, 'callee'); A(A_CALLER, 'caller');
-  A(A_ARGUMENTS, 'arguments'); A(A_DONE, 'done'); A(A_NEXT, 'next'); A(A_RETURN, 'return');
-  A(A_THROW, 'throw'); A(A_THEN, 'then'); A(A_LASTINDEX, 'lastIndex'); A(A_INDEX, 'index');
-  A(A_INPUT, 'input'); A(A_GROUPS, 'groups'); A(A_DEFAULT, 'default'); A(A_EMPTY, '');
-  A(A_UNDEFINED, 'undefined'); A(A_NULL, 'null'); A(A_TRUE, 'true'); A(A_FALSE, 'false');
-  A(A_OBJECT, 'object'); A(A_FUNCTION, 'function'); A(A_STRING, 'string'); A(A_NUMBER, 'number');
-  A(A_BOOLEAN, 'boolean'); A(A_SYMBOL, 'symbol'); A(A_BIGINT, 'bigint'); A(A_CAUSE, 'cause');
-  A(A_ERRORS, 'errors'); A(A_STACK, 'stack'); A(A_RAW, 'raw'); A(A_JOIN, 'join');
-  A(A_FLAGS, 'flags'); A(A_SOURCE, 'source'); A(A_EXEC, 'exec'); A(A_GLOBAL, 'global');
-  A(A_UNICODE, 'unicode'); A(A_STICKY, 'sticky'); A(A_IGNORECASE, 'ignoreCase');
-  A(A_MULTILINE, 'multiline'); A(A_DOTALL, 'dotAll'); A(A_HASINDICES, 'hasIndices');
-  A(A_INDICES, 'indices'); A(A_NAN, 'NaN'); A(A_INFINITY, 'Infinity'); A(A_STATUS, 'status');
-  A(A_REASON, 'reason'); A(A_FULFILLED, 'fulfilled'); A(A_REJECTED, 'rejected'); A(A_EVAL, 'eval');
-  A(A_TOJSON, 'toJSON'); A(A_ADD, 'add'); A(A_DELETE, 'delete'); A(A_HAS, 'has'); A(A_SIZE, 'size');
-  A(A_KEYS, 'keys'); A(A_VALUES, 'values'); A(A_ENTRIES, 'entries'); A(A_LET, 'let');
-  A(A_STATIC, 'static'); A(A_YIELD, 'yield'); A(A_AWAIT, 'await'); A(A_ASYNC, 'async');
-  A(A_OF, 'of'); A(A_ANONYMOUS, 'anonymous'); A(A_STAR, '*default*'); A(A_THIS, 'this');
-  A(A_SUPER, 'super'); A(A_TARGET, 'target'); A(A_META, 'meta'); A(A_UNICODESETS, 'unicodeSets');
-  A(A_CALL, 'call'); A(A_APPLY, 'apply'); A(A_CONSTRUCT, 'construct');
-  A(A_DEFINEPROPERTY, 'defineProperty'); A(A_DELETEPROPERTY, 'deleteProperty');
-  A(A_GETOWNPROPERTYDESCRIPTOR, 'getOwnPropertyDescriptor'); A(A_GETPROTOTYPEOF, 'getPrototypeOf');
-  A(A_SETPROTOTYPEOF, 'setPrototypeOf'); A(A_ISEXTENSIBLE, 'isExtensible');
-  A(A_PREVENTEXTENSIONS, 'preventExtensions'); A(A_OWNKEYS, 'ownKeys'); A(A_PROTO, '__proto__');
-  A(A_RESOLVE, 'resolve'); A(A_REJECT, 'reject'); A(A_BYTELENGTH, 'byteLength');
-  A(A_BYTEOFFSET, 'byteOffset'); A(A_BUFFER, 'buffer'); A(A_GLOBALTHIS, 'globalThis');
+  JxObjAtDef(A_LENGTH, 'length'); JxObjAtDef(A_PROTOTYPE, 'prototype'); JxObjAtDef(A_CONSTRUCTOR, 'constructor');
+  JxObjAtDef(A_NAME, 'name'); JxObjAtDef(A_MESSAGE, 'message'); JxObjAtDef(A_VALUE, 'value'); JxObjAtDef(A_WRITABLE, 'writable');
+  JxObjAtDef(A_GET, 'get'); JxObjAtDef(A_SET, 'set'); JxObjAtDef(A_ENUMERABLE, 'enumerable'); JxObjAtDef(A_CONFIGURABLE, 'configurable');
+  JxObjAtDef(A_TOSTRING, 'toString'); JxObjAtDef(A_VALUEOF, 'valueOf'); JxObjAtDef(A_CALLEE, 'callee'); JxObjAtDef(A_CALLER, 'caller');
+  JxObjAtDef(A_ARGUMENTS, 'arguments'); JxObjAtDef(A_DONE, 'done'); JxObjAtDef(A_NEXT, 'next'); JxObjAtDef(A_RETURN, 'return');
+  JxObjAtDef(A_THROW, 'throw'); JxObjAtDef(A_THEN, 'then'); JxObjAtDef(A_LASTINDEX, 'lastIndex'); JxObjAtDef(A_INDEX, 'index');
+  JxObjAtDef(A_INPUT, 'input'); JxObjAtDef(A_GROUPS, 'groups'); JxObjAtDef(A_DEFAULT, 'default'); JxObjAtDef(A_EMPTY, '');
+  JxObjAtDef(A_UNDEFINED, 'undefined'); JxObjAtDef(A_NULL, 'null'); JxObjAtDef(A_TRUE, 'true'); JxObjAtDef(A_FALSE, 'false');
+  JxObjAtDef(A_OBJECT, 'object'); JxObjAtDef(A_FUNCTION, 'function'); JxObjAtDef(A_STRING, 'string'); JxObjAtDef(A_NUMBER, 'number');
+  JxObjAtDef(A_BOOLEAN, 'boolean'); JxObjAtDef(A_SYMBOL, 'symbol'); JxObjAtDef(A_BIGINT, 'bigint'); JxObjAtDef(A_CAUSE, 'cause');
+  JxObjAtDef(A_ERRORS, 'errors'); JxObjAtDef(A_STACK, 'stack'); JxObjAtDef(A_RAW, 'raw'); JxObjAtDef(A_JOIN, 'join');
+  JxObjAtDef(A_FLAGS, 'flags'); JxObjAtDef(A_SOURCE, 'source'); JxObjAtDef(A_EXEC, 'exec'); JxObjAtDef(A_GLOBAL, 'global');
+  JxObjAtDef(A_UNICODE, 'unicode'); JxObjAtDef(A_STICKY, 'sticky'); JxObjAtDef(A_IGNORECASE, 'ignoreCase');
+  JxObjAtDef(A_MULTILINE, 'multiline'); JxObjAtDef(A_DOTALL, 'dotAll'); JxObjAtDef(A_HASINDICES, 'hasIndices');
+  JxObjAtDef(A_INDICES, 'indices'); JxObjAtDef(A_NAN, 'NaN'); JxObjAtDef(A_INFINITY, 'Infinity'); JxObjAtDef(A_STATUS, 'status');
+  JxObjAtDef(A_REASON, 'reason'); JxObjAtDef(A_FULFILLED, 'fulfilled'); JxObjAtDef(A_REJECTED, 'rejected'); JxObjAtDef(A_EVAL, 'eval');
+  JxObjAtDef(A_TOJSON, 'toJSON'); JxObjAtDef(A_ADD, 'add'); JxObjAtDef(A_DELETE, 'delete'); JxObjAtDef(A_HAS, 'has'); JxObjAtDef(A_SIZE, 'size');
+  JxObjAtDef(A_KEYS, 'keys'); JxObjAtDef(A_VALUES, 'values'); JxObjAtDef(A_ENTRIES, 'entries'); JxObjAtDef(A_LET, 'let');
+  JxObjAtDef(A_STATIC, 'static'); JxObjAtDef(A_YIELD, 'yield'); JxObjAtDef(A_AWAIT, 'await'); JxObjAtDef(A_ASYNC, 'async');
+  JxObjAtDef(A_OF, 'of'); JxObjAtDef(A_ANONYMOUS, 'anonymous'); JxObjAtDef(A_STAR, '*default*'); JxObjAtDef(A_THIS, 'this');
+  JxObjAtDef(A_SUPER, 'super'); JxObjAtDef(A_TARGET, 'target'); JxObjAtDef(A_META, 'meta'); JxObjAtDef(A_UNICODESETS, 'unicodeSets');
+  JxObjAtDef(A_CALL, 'call'); JxObjAtDef(A_APPLY, 'apply'); JxObjAtDef(A_CONSTRUCT, 'construct');
+  JxObjAtDef(A_DEFINEPROPERTY, 'defineProperty'); JxObjAtDef(A_DELETEPROPERTY, 'deleteProperty');
+  JxObjAtDef(A_GETOWNPROPERTYDESCRIPTOR, 'getOwnPropertyDescriptor'); JxObjAtDef(A_GETPROTOTYPEOF, 'getPrototypeOf');
+  JxObjAtDef(A_SETPROTOTYPEOF, 'setPrototypeOf'); JxObjAtDef(A_ISEXTENSIBLE, 'isExtensible');
+  JxObjAtDef(A_PREVENTEXTENSIONS, 'preventExtensions'); JxObjAtDef(A_OWNKEYS, 'ownKeys'); JxObjAtDef(A_PROTO, '__proto__');
+  JxObjAtDef(A_RESOLVE, 'resolve'); JxObjAtDef(A_REJECT, 'reject'); JxObjAtDef(A_BYTELENGTH, 'byteLength');
+  JxObjAtDef(A_BYTEOFFSET, 'byteOffset'); JxObjAtDef(A_BUFFER, 'buffer'); JxObjAtDef(A_GLOBALTHIS, 'globalThis');
   { symboles bien connus }
   JxWks[JW_ITERATOR] := JxSymNew(JxAtomP('Symbol.iterator'));
   JxWks[JW_ASYNCITERATOR] := JxSymNew(JxAtomP('Symbol.asyncIterator'));

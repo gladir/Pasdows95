@@ -6,7 +6,7 @@ Begin
   Assign(F, Fn); Reset(F, 1);
   If IOResult <> 0 Then Exit;
   N := FileSize(F);
-  Buf := Pointer(MemAlloc(N + 4));
+  Buf := Pointer(JxMemAlloc(N + 4));
   BlockRead(F, Buf^, N);
   Close(F);
   B := LongInt(Buf);
@@ -200,7 +200,7 @@ End;
 Procedure HostDbg;
 Var A, O, C, F : LongInt; V : TJx; Ok : Boolean;
 Begin
-  A := MemAlloc(65536);
+  A := JxMemAlloc(65536);
   HostOut('memalloc ' + IStr(A), True);
   If A <> 0 Then
   Begin
