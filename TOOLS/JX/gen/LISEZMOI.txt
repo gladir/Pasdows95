@@ -1,0 +1,6 @@
+Generation des tables Unicode de e1c_uni.pas (Unicode 17) :
+  T262=/chemin/test262 python3 ucdext.py   (ensembles des proprietes, tires
+                                            des tests property-escapes)
+  python3 genuni.py ; python3 gencase.py   (tables compactees, casse)
+  puis : cat /tmp/jx/unitab.inc /tmp/jx/casetab.inc <fonctions> > e1c_uni.pas
+(les fonctions Uni* sont a la fin de e1c_uni.pas)
