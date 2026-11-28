@@ -47,5 +47,9 @@ Banc d'essai
   /tmp/jx/jx fichier.js
   T262=/chemin/test262 JXEXE=/tmp/jx/jx python3 run262x.py test/built-ins
 
+Essais de non-regression : TESTS/suite.js (auto-essai de tout le moteur)
+et TESTS/probe.js (46 expressions) ; jx.exe (WPC, dans Pasdows 95, avec
+-o fichier pour la sortie) doit donner exactement la meme sortie que jx.
+
 Mesure test262 (novembre 2026, sans Intl, ni propositions non finies) :
 environ 95 % des tests du langage et des objets predefinis.

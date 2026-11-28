@@ -3987,6 +3987,8 @@ Begin
     End;
 End;
 
+Function IsHiddenTag(T : LongInt) : Boolean; Forward;
+
 { images de fond des feuilles de style (chargees avec celles de la page) }
 Procedure ScanBg(N : PNode);
 Var C : PNode; Cs : PStyle; K : LongInt;
@@ -15758,6 +15760,8 @@ Procedure ViewCursor;
 Begin
   If Busy Then Dummy := SetCursor(CurWait) Else Dummy := SetCursor(CurArrow);
 End;
+
+Procedure ShowContext(X, Y : LongInt); Forward;
 
 Function ViewProc(H, Msg, WP, LP : LongInt) : LongInt; stdcall;
 Begin

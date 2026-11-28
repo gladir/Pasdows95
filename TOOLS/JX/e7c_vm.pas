@@ -1532,7 +1532,9 @@ Begin
         End;
       OP_NOP, OP_DEBUGGER, OP_LINE : ;
     Else
-      JxThrowErr(JI_ERRPROTO, 'Bytecode inconnu ' + IStr(Op));
+      JxThrowErr(JI_ERRPROTO, 'Bytecode inconnu ' + IStr(Op) + ' pc=' + IStr(Pc) + ' bc=' + IStr(Bc) +
+        ' code=' + IStr(JxFr[Fi].Code) + ' len=' + IStr(PJxL(JxFr[Fi].Code + JK_BCLEN)^) + ' fr=' + IStr(Fi) +
+        ' gc=' + IStr(JxGcCount));
     End;
   End;
 End;

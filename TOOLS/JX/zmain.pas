@@ -6,7 +6,7 @@ Begin
   Assign(F, Fn); Reset(F, 1);
   If IOResult <> 0 Then Exit;
   N := FileSize(F);
-  GetMem(Buf, N + 4);
+  Buf := Pointer(MemAlloc(N + 4));
   BlockRead(F, Buf^, N);
   Close(F);
   B := LongInt(Buf);
@@ -48,7 +48,6 @@ Begin
     End;
   End;
   PJxL(P + 4)^ := K;
-  FreeMem(Buf, N + 4);
   ReadSrc := P;
 End;
 
@@ -161,6 +160,17 @@ Begin
   JxDefGlobal('$262', O);
 End;
 
+Var HostOutF : Text; HostToFile : Boolean;
+
+Procedure HostOut(Const B : String; Nl : Boolean);
+Begin
+  If HostToFile Then
+  Begin
+    If Nl Then WriteLn(HostOutF, B) Else Write(HostOutF, B);
+  End
+  Else If Nl Then WriteLn(B) Else Write(B);
+End;
+
 Procedure HostPrint(S : LongInt);
 Var I, C : LongInt; B : String;
 Begin
@@ -173,11 +183,11 @@ Begin
     Else B := B + Chr($E0 Or (C Shr 12)) + Chr($80 Or ((C Shr 6) And $3F)) + Chr($80 Or (C And $3F));
     If Length(B) > 200 Then
     Begin
-      Write(B);
+      HostOut(B, False);
       B := '';
     End;
   End;
-  WriteLn(B);
+  HostOut(B, True);
 End;
 
 Var I, Src, Prog, S : LongInt; R, V : TJx; Mode, Fn, BasePath : String; IsMod : Boolean;
@@ -215,13 +225,20 @@ BEGIN
       Inc(I);
       BasePath := ParamStr(I);
     End
+    Else If ParamStr(I) = '-o' Then
+    Begin
+      Inc(I);
+      Assign(HostOutF, ParamStr(I)); Rewrite(HostOutF);
+      HostToFile := True;
+    End
     Else Fn := ParamStr(I);
     Inc(I);
   End;
   Src := ReadSrc(Fn);
   If Src = 0 Then
   Begin
-    WriteLn('#ERR fichier introuvable');
+    HostOut('#ERR fichier introuvable', True);
+    If HostToFile Then Close(HostOutF);
     Halt(1);
   End;
   If BasePath = '' Then BasePath := Fn;
@@ -243,8 +260,10 @@ BEGIN
     JxExc := False;
     If (V.K = JX_OBJ) And JxToStr(V, S) Then HostPrint(JxConcat(JxStrP('#ERR '), S))
     Else If JxToStr(V, S) Then HostPrint(JxConcat(JxStrP('#ERR '), S))
-    Else WriteLn('#ERR ?');
+    Else HostOut('#ERR ?', True);
+    If HostToFile Then Close(HostOutF);
     Halt(1);
   End;
-  WriteLn('#OK');
+  HostOut('#OK', True);
+  If HostToFile Then Close(HostOutF);
 END.

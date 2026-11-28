@@ -12256,6 +12256,8 @@ Procedure ParseLValueSuffixW32(PI : Integer; Var T : Integer); Forward;
 Var
   VarArgT : Integer;      { type de la variable de ParseVarArgAddr (-1 : expression) }
 
+Function W32FindProc(PI : Integer; Const Up : TString) : Integer; Forward;
+
 Procedure ParseVarArgAddr(PI : Integer);
 Var
   T, SI : Integer;
@@ -12304,7 +12306,28 @@ Begin
     Begin
       SI := SymFind(Up);
       If (SI >= 0) And (SymTab^[SI]^.Kind = SK_VAR) Then IsVarName := True
-      Else If (SI < 0) And (WithDepth > 0) And (WithFieldIndex(Up, FOfs) >= 0) Then IsVarName := True;
+      Else If (SI < 0) And (WithDepth > 0) And (WithFieldIndex(Up, FOfs) >= 0) Then IsVarName := True
+      Else
+      Begin
+        { F(args)^... : variable designee par le pointeur rendu }
+        T := W32FindProc(PI, Up);
+        If (T >= 0) And ProcTab^[T]^.IsFunction Then
+        Begin
+          K := EP + 1;
+          If TokIsPunct(K, '(') Then
+          Begin
+            Depth := 1; Inc(K);
+            While (K < EPEnd) And (Depth > 0) Do
+            Begin
+              If TokIsPunct(K, '(') Then Inc(Depth)
+              Else If TokIsPunct(K, ')') Then Dec(Depth);
+              Inc(K);
+            End;
+          End;
+          If (K < EPEnd) And (TokIsOp(K, '^') Or TokIsPunct(K, '^')) Then
+            IsVarName := True;
+        End;
+      End;
     End;
     If IsVarName Then
     Begin
@@ -12935,6 +12958,7 @@ End;
 Var
   LastSuccPredType : Integer;   { type de l operande du dernier Succ/Pred }
   LastIndexIsStrLen : Boolean;  { la derniere lvalue indexee est S[0] (octet de longueur) }
+  BcUnknownCnt : LongInt; { instructions que BcAssemble n a pas su coder }
   LvPtrValue : Boolean;  { EAX = valeur d un pointeur transtype (pas son adresse) }
 
 { CharLitArgFollows : l argument qui suit est un litteral d un seul caractere : ('x') }
@@ -21387,6 +21411,33 @@ End;
 { Retourne False si le jeton n est pas un identificateur.        }
 { ------------------------------------------------------------ }
 
+{ W32FuncDerefAt : le jeton K est une fonction dont l appel (avec ou
+  sans arguments) est suivi de ^ : F(args)^... designe une variable }
+Function W32FuncDerefAt(PI : Integer; K : LongInt) : Boolean;
+Var Up : TString; F : Integer; J, Depth : LongInt;
+Begin
+  W32FuncDerefAt := False;
+  If (K >= EPEnd) Or (TokenPool^[K]^.Kind <> TK_IDENT) Then Exit;
+  Up := StrUpperCase(TokenPool^[K]^.Val);
+  F := W32FindProc(PI, Up);
+  If (F < 0) Or Not ProcTab^[F]^.IsFunction Or ProcTab^[F]^.IsExternal Then Exit;
+  If (FindLocal(PI, Up) >= 0) Or (FindParam(PI, Up) >= 0) Or
+     IsOuterVarName(PI, Up) Then Exit;
+  If (PI >= 0) And (ProcTab^[PI]^.Name = Up) Then Exit;
+  J := K + 1;
+  If TokIsPunct(J, '(') Then
+  Begin
+    Depth := 1; Inc(J);
+    While (J < EPEnd) And (Depth > 0) Do
+    Begin
+      If TokIsPunct(J, '(') Then Inc(Depth)
+      Else If TokIsPunct(J, ')') Then Dec(Depth);
+      Inc(J);
+    End;
+  End;
+  W32FuncDerefAt := (J < EPEnd) And (TokIsOp(J, '^') Or TokIsPunct(J, '^'));
+End;
+
 Function ParseLValueAddrW32(PI : Integer; Var T : Integer) : Boolean;
 Var
   Up : TString;
@@ -21462,6 +21513,35 @@ Begin
   End
   Else
   Begin
+    { F(args)^... ou F^... : appel, puis adresse a partir du pointeur rendu }
+    K := W32FindProc(PI, Up);
+    If (K >= 0) And ProcTab^[K]^.IsFunction And
+       (Not ProcTab^[K]^.IsExternal) And
+       (FindLocal(PI, Up) < 0) And (FindParam(PI, Up) < 0) And
+       Not IsOuterVarName(PI, Up) And
+       ((PI < 0) Or (ProcTab^[PI]^.Name <> Up)) Then
+    Begin
+      J := EP + 1;
+      If TokIsPunct(J, '(') Then
+      Begin
+        Depth := 1; Inc(J);
+        While (J < EPEnd) And (Depth > 0) Do
+        Begin
+          If TokIsPunct(J, '(') Then Inc(Depth)
+          Else If TokIsPunct(J, ')') Then Dec(Depth);
+          Inc(J);
+        End;
+      End;
+      If (J < EPEnd) And (TokIsOp(J, '^') Or TokIsPunct(J, '^')) Then
+      Begin
+        Inc(EP);
+        ParseFuncCall(PI, Up);
+        T := LastVarTypeIdx;
+        LvPtrValue := True;
+        ParseLValueSuffixW32(PI, T);
+        Exit;
+      End;
+    End;
     Inc(EP);
     ParseLValueW32(PI, Up, T);
   End;
@@ -21638,6 +21718,9 @@ Begin
       If (Not Is68kTarget) And (Opts.DestTarget <> DEST_CRAY1) And (Not Opts.Dos16Mode) And
          (PI >= 0) And ((FindLocal(PI, Up) >= 0) Or (FindParam(PI, Up) >= 0) Or
                         IsOuterVarName(PI, Up)) Then
+        ParseLValueAddrW32(PI, ATIdx)
+      Else If (Not Is68kTarget) And (Opts.DestTarget <> DEST_CRAY1) And (Not Opts.Dos16Mode) And
+         W32FuncDerefAt(PI, EP) Then
         ParseLValueAddrW32(PI, ATIdx)
       Else If (Not Is68kTarget) And (Opts.DestTarget <> DEST_CRAY1) And (Not Opts.Dos16Mode) And
          (W32FindProc(PI, Up) >= 0) And
@@ -21924,6 +22007,7 @@ Var
   Prec     : Integer;
   LblF     : TString;
   LblE     : TString;
+  LblN     : TString;
   LeftIsStr : Boolean;
   LeftPascal : Boolean;
   CmpCopy  : Boolean;
@@ -22266,12 +22350,18 @@ Begin
         EmitInstr('SAHF');
         LblF := LabelGen;
         LblE := LabelGen;
+        LblN := LabelGen;
+        { NaN (non ordonne : ZF = PF = CF = 1) : = < > <= >= faux, <> vrai }
+        If Op = '<>' Then EmitInstr('JP ' + LblF)
+        Else If (Op = '=') Or (Op = '>') Or (Op = '>=') Then
+          EmitInstr('JP ' + LblN);
         If Op = '=' Then EmitInstr('JE ' + LblF)
         Else If Op = '<>' Then EmitInstr('JNE ' + LblF)
         Else If Op = '>' Then EmitInstr('JB ' + LblF)
         Else If Op = '<' Then EmitInstr('JA ' + LblF)
         Else If Op = '>=' Then EmitInstr('JBE ' + LblF)
         Else EmitInstr('JAE ' + LblF);
+        EmitLabel(LblN);
         EmitInstr('XOR EAX,EAX');
         EmitInstr('JMP ' + LblE);
         EmitLabel(LblF);
@@ -25327,6 +25417,34 @@ Begin
 End;
 
 { ------------------------------------------------------------ }
+{ W32FuncDerefAssign : F(args)^ := v, F(args)^.champ := v ...    }
+{ (EAX = pointeur rendu par la fonction ; sans suffixe : rien)   }
+{ ------------------------------------------------------------ }
+Procedure W32FuncDerefAssign(PI : Integer);
+Var T : Integer;
+Begin
+  If EPAtEnd Then Exit;
+  If TokIsPunct(EP, '.') Or TokIsPunct(EP, '[') Or TokIsOp(EP, ':=') Then
+    FatalError('suite non geree apres un appel de fonction : ' +
+               TokenPool^[EP]^.Val);
+  If Not (TokIsOp(EP, '^') Or TokIsPunct(EP, '^')) Then Exit;
+  T := LastVarTypeIdx;
+  LvPtrValue := True;
+  ParseLValueSuffixW32(PI, T);       { EAX = adresse destination }
+  If (Not EPAtEnd) And (TokIsOp(EP, ':=') Or TokIsPunct(EP, ':=')) Then
+  Begin
+    Inc(EP);
+    EmitInstr('PUSH EAX');
+    WantCharLit := (T = TY_IDX_CHAR);
+    ParseExpr(PI);
+    WantCharLit := False;
+    GenRangeCheckAssign(T);
+    EmitInstr('POP EBX');
+    GenStoreToAddr(T);
+  End;
+End;
+
+{ ------------------------------------------------------------ }
 { Try ... Except ... End / Try ... Finally ... End               }
 { Cadre sur la pile : [ESP] EXCTOP precedent, [ESP+4] adresse du }
 { gestionnaire, [ESP+8] EBP ; EXCTOP = ESP. RAISE y revient.      }
@@ -25465,12 +25583,16 @@ Begin
        ((PI < 0) Or ((FindLocal(PI, Up) < 0) And (FindParam(PI, Up) < 0))) And
        Not IsOuterVarName(PI, Up) And
        Not (TokIsOp(EP + 1, ':=') Or TokIsPunct(EP + 1, '[') Or TokIsPunct(EP + 1, '.') Or
-            TokIsOp(EP + 1, '^')) Then
+            ((TokIsOp(EP + 1, '^') Or TokIsPunct(EP + 1, '^')) And
+             Not (ProcTab^[LI]^.IsFunction And
+                  ((PI < 0) Or (ProcTab^[PI]^.Name <> Up))))) Then
     Begin
       Inc(EP);
       ParseFuncCall(PI, Up);
       If ProcTab^[LI]^.IsFunction And TypeIsReal(ProcTab^[LI]^.RetTypeIdx) Then
-        EmitInstr('FSTP ST(0)');
+        EmitInstr('FSTP ST(0)')
+      Else If ProcTab^[LI]^.IsFunction Then
+        W32FuncDerefAssign(PI);
       If (Not EPAtEnd) And (TokenPool^[EP]^.Kind = TK_PUNCT) And
          (TokenPool^[EP]^.Val = ';') Then
         Inc(EP);
@@ -30996,7 +31118,10 @@ Begin
           If TypeIsReal(LastVarTypeIdx) Then EmitInstr('FSTP ST(0)');
         End
         Else
+        Begin
           ParseFuncCall(PI, Up);
+          W32FuncDerefAssign(PI);
+        End;
         If (Not EPAtEnd) And (TokenPool^[EP]^.Kind = TK_PUNCT) And
            (TokenPool^[EP]^.Val = ';') Then
           Inc(EP);
@@ -31007,6 +31132,7 @@ Begin
       If (TokenPool^[EP]^.Kind = TK_PUNCT) And (TokenPool^[EP]^.Val = '(') Then
       Begin
         ParseFuncCall(PI, Up);
+        W32FuncDerefAssign(PI);
         If (Not EPAtEnd) And (TokenPool^[EP]^.Kind = TK_PUNCT) And
            (TokenPool^[EP]^.Val = ';') Then
           Inc(EP);
@@ -42239,6 +42365,37 @@ Begin { BcAssemble }
   End;
   If Mnem = 'PUSHAD' Then Begin BcEmitB($60); Exit; End;
   If Mnem = 'POPAD' Then Begin BcEmitB($61); Exit; End;
+  If (Mnem = 'PUSHFD') Or (Mnem = 'PUSHF') Then Begin BcEmitB($9C); Exit; End;
+  If (Mnem = 'POPFD') Or (Mnem = 'POPF') Then Begin BcEmitB($9D); Exit; End;
+  If Mnem = 'IRETD' Then Begin BcEmitB($CF); Exit; End;
+  { SETcc r8 : 0F 90+cc, ModR/M C0+r }
+  If (Length(Mnem) >= 4) And (Copy(Mnem, 1, 3) = 'SET') And
+     (BcParseReg8(Op1) >= 0) Then
+  Begin
+    ImmVal := -1;
+    If (Mnem = 'SETO') Then ImmVal := 0
+    Else If (Mnem = 'SETNO') Then ImmVal := 1
+    Else If (Mnem = 'SETB') Or (Mnem = 'SETC') Or (Mnem = 'SETNAE') Then ImmVal := 2
+    Else If (Mnem = 'SETAE') Or (Mnem = 'SETNC') Or (Mnem = 'SETNB') Then ImmVal := 3
+    Else If (Mnem = 'SETE') Or (Mnem = 'SETZ') Then ImmVal := 4
+    Else If (Mnem = 'SETNE') Or (Mnem = 'SETNZ') Then ImmVal := 5
+    Else If (Mnem = 'SETBE') Or (Mnem = 'SETNA') Then ImmVal := 6
+    Else If (Mnem = 'SETA') Or (Mnem = 'SETNBE') Then ImmVal := 7
+    Else If (Mnem = 'SETS') Then ImmVal := 8
+    Else If (Mnem = 'SETNS') Then ImmVal := 9
+    Else If (Mnem = 'SETP') Or (Mnem = 'SETPE') Then ImmVal := 10
+    Else If (Mnem = 'SETNP') Or (Mnem = 'SETPO') Then ImmVal := 11
+    Else If (Mnem = 'SETL') Or (Mnem = 'SETNGE') Then ImmVal := 12
+    Else If (Mnem = 'SETGE') Or (Mnem = 'SETNL') Then ImmVal := 13
+    Else If (Mnem = 'SETLE') Or (Mnem = 'SETNG') Then ImmVal := 14
+    Else If (Mnem = 'SETG') Or (Mnem = 'SETNLE') Then ImmVal := 15;
+    If ImmVal >= 0 Then
+    Begin
+      BcEmitB($0F); BcEmitB($90 + ImmVal);
+      BcEmitB($C0 + BcParseReg8(Op1));
+      Exit;
+    End;
+  End;
   If Mnem = 'CDQ' Then Begin BcEmitB($99); Exit; End;
   If Mnem = 'SAHF' Then Begin BcEmitB($9E); Exit; End;
   If Mnem = 'LAHF' Then Begin BcEmitB($9F); Exit; End;
@@ -42372,7 +42529,9 @@ Begin { BcAssemble }
      (Mnem = 'JGE') Or (Mnem = 'JL') Or (Mnem = 'JLE') Or
      (Mnem = 'JA') Or (Mnem = 'JB') Or (Mnem = 'JBE') Or
      (Mnem = 'JAE') Or (Mnem = 'JNC') Or
-     (Mnem = 'JC') Or (Mnem = 'JS') Or (Mnem = 'JNS') Then
+     (Mnem = 'JC') Or (Mnem = 'JS') Or (Mnem = 'JNS') Or
+     (Mnem = 'JP') Or (Mnem = 'JPE') Or (Mnem = 'JNP') Or (Mnem = 'JPO') Or
+     (Mnem = 'JO') Or (Mnem = 'JNO') Then
   Begin
     If (Mnem = 'JMP') And BcIsImport(Op1) And (BcFindLabel(Op1) < 0) Then
     Begin
@@ -42398,7 +42557,11 @@ Begin { BcAssemble }
       Else If Mnem = 'JBE' Then BcEmitB($86)
       Else If (Mnem = 'JAE') Or (Mnem = 'JNC') Then BcEmitB($83)
       Else If Mnem = 'JS' Then BcEmitB($88)
-      Else If Mnem = 'JNS' Then BcEmitB($89);
+      Else If Mnem = 'JNS' Then BcEmitB($89)
+      Else If (Mnem = 'JP') Or (Mnem = 'JPE') Then BcEmitB($8A)
+      Else If (Mnem = 'JNP') Or (Mnem = 'JPO') Then BcEmitB($8B)
+      Else If Mnem = 'JO' Then BcEmitB($80)
+      Else If Mnem = 'JNO' Then BcEmitB($81);
     End;
     BcAddFixup(BC_FIX_REL32, Op1, 0);
     BcEmitD(0);
@@ -43021,8 +43184,11 @@ Begin { BcAssemble }
     Exit;
   End;
 
-  { Instruction non reconnue : emettre NOP comme placeholder }
-  { WriteLn('BcAssemble: non reconnu: [', S, ']'); }
+  { Instruction non reconnue : rien n est emis ; le signaler (le code
+    produit serait faux sans autre indice) }
+  Inc(BcUnknownCnt);
+  If BcUnknownCnt <= 20 Then
+    WriteLn('WPC: avertissement: instruction non assemblee : [', S, ']');
 End;
 
 { ============================================================ }
@@ -43777,7 +43943,9 @@ Begin { BcAssemble8086 }
      (Mnem = 'JGE') Or (Mnem = 'JL') Or (Mnem = 'JLE') Or
      (Mnem = 'JA') Or (Mnem = 'JB') Or (Mnem = 'JBE') Or
      (Mnem = 'JAE') Or (Mnem = 'JNC') Or
-     (Mnem = 'JC') Or (Mnem = 'JS') Or (Mnem = 'JNS') Then
+     (Mnem = 'JC') Or (Mnem = 'JS') Or (Mnem = 'JNS') Or
+     (Mnem = 'JP') Or (Mnem = 'JPE') Or (Mnem = 'JNP') Or (Mnem = 'JPO') Or
+     (Mnem = 'JO') Or (Mnem = 'JNO') Then
   Begin
     If Mnem = 'JMP' Then
     Begin
@@ -43800,7 +43968,11 @@ Begin { BcAssemble8086 }
       Else If Mnem = 'JBE' Then BcEmitB($77) { JA }
       Else If (Mnem = 'JAE') Or (Mnem = 'JNC') Then BcEmitB($72) { JB }
       Else If Mnem = 'JS'  Then BcEmitB($79) { JNS }
-      Else If Mnem = 'JNS' Then BcEmitB($78); { JS }
+      Else If Mnem = 'JNS' Then BcEmitB($78) { JS }
+      Else If (Mnem = 'JP') Or (Mnem = 'JPE') Then BcEmitB($7B) { JNP }
+      Else If (Mnem = 'JNP') Or (Mnem = 'JPO') Then BcEmitB($7A) { JP }
+      Else If Mnem = 'JO'  Then BcEmitB($71) { JNO }
+      Else If Mnem = 'JNO' Then BcEmitB($70); { JO }
       BcEmitB($03); { deplacement: sauter 3 octets (le JMP E9 XX XX) }
       { Puis le JMP inconditionnel }
       BcEmitB($E9); { JMP rel16 }

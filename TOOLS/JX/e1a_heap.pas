@@ -56,6 +56,21 @@ Var
   JxMkStk, JxMkCap, JxMkN : LongInt;
   JxHeapTotal : LongInt;
 
+{$IFDEF WPC}
+{ WPC : une fonction Assembler rend sa variable resultat (pas EAX) ; le
+  code de WPC ne garde pas de pointeurs dans EBX, ESI, EDI d'un appel a
+  l'autre (temporaires empiles) : l'adresse d'une locale suffit }
+Function JxGetSp : LongInt;
+Var X : LongInt;
+Begin
+  X := 0;
+  JxGetSp := LongInt(@X) - 64;
+End;
+
+Function JxGetBx : LongInt; Begin JxGetBx := 0; End;
+Function JxGetSi : LongInt; Begin JxGetSi := 0; End;
+Function JxGetDi : LongInt; Begin JxGetDi := 0; End;
+{$ELSE}
 Function JxGetSp : LongInt; Assembler;
 Asm
   mov eax, esp
@@ -75,6 +90,7 @@ Function JxGetDi : LongInt; Assembler;
 Asm
   mov eax, edi
 End;
+{$ENDIF}
 
 Procedure JxCopy(Src, Dst, N : LongInt);
 Var I : LongInt;
