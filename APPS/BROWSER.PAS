@@ -409,6 +409,8 @@ Function ReadFile(H, B, N, R, O : LongInt) : LongInt; stdcall;
   external 'kernel32.dll' name 'ReadFile';
 Function WriteFile(H, B, N, W, O : LongInt) : LongInt; stdcall;
   external 'kernel32.dll' name 'WriteFile';
+Procedure GetSystemTimeAsFileTime(P : LongInt); stdcall;
+  external 'kernel32.dll' name 'GetSystemTimeAsFileTime';
 Function GetEnvironmentVariableA(N, B, S : LongInt) : LongInt; stdcall;
   external 'kernel32.dll' name 'GetEnvironmentVariableA';
 Procedure GetLocalTime(P : LongInt); stdcall;
@@ -1197,12 +1199,647 @@ Begin
   End;
 End;
 
+{ ==================================================================== }
+{ Cookies : magasin conforme a la RFC 6265 (HTTP State Management)      }
+{ ==================================================================== }
+{ Set-Cookie analyse selon la section 5.2 (nom=valeur, Expires avec
+  l'algorithme de date de 5.1.1, Max-Age, Domain, Path, Secure,
+  HttpOnly ; SameSite et le prefixe __Secure-/__Host- de la RFC 6265bis),
+  stockage selon 5.3 (drapeau hote seul, rejet d'un Domain qui ne
+  correspond pas a l'hote ou qui est un suffixe public, remplacement d'un
+  cookie de meme nom/domaine/chemin en gardant sa date de creation,
+  expiration, effacement par une date passee), en-tete Cookie selon 5.4
+  (correspondance de domaine et de chemin, Secure seulement en https,
+  tri par longueur de chemin puis date de creation). document.cookie ne
+  voit ni ne remplace les cookies HttpOnly. Limites : 50 cookies par
+  domaine, 600 en tout (les moins recemment utilises partent), 4096
+  octets par cookie. Les cookies persistants sont gardes dans
+  COOKIES.TXT du dossier Windows (format Netscape). }
+
+Const
+  CK_MAX = 600;
+  CK_PERDOM = 50;
+  CK_VALMAX = 4096;
+
+Var
+  CkN : LongInt;
+  CkUsed, CkHostOnly, CkSecure, CkHttpOnly, CkPersist : Array[0..CK_MAX - 1] Of Boolean;
+  CkSameSite : Array[0..CK_MAX - 1] Of Byte;          { 0 aucun, 1 Lax, 2 Strict, 3 None }
+  CkName, CkDomain, CkPath : Array[0..CK_MAX - 1] Of String;
+  CkVal, CkVLen : Array[0..CK_MAX - 1] Of LongInt;     { valeur : bloc de CK_VALMAX octets }
+  CkExpiry, CkCreated, CkAccess : Array[0..CK_MAX - 1] Of Double;
+  CkSeq : Double;                                      { creations successives (ordre stable) }
+  CkDirty, CkLoaded : Boolean;
+
+Function GetWindowsDirectoryA(B, N : LongInt) : LongInt; stdcall;
+  external 'kernel32.dll' name 'GetWindowsDirectoryA';
+
+{ heure actuelle (secondes depuis 1970, UTC) }
+Function CkNow : Double;
+Var Ft : Array[0..1] Of LongInt; D : Double;
+Begin
+  GetSystemTimeAsFileTime(LongInt(@Ft[0]));
+  D := Ft[1];
+  If D < 0 Then D := D + 4294967296.0;
+  D := D * 4294967296.0;
+  If Ft[0] < 0 Then D := D + Ft[0] + 4294967296.0 Else D := D + Ft[0];
+  CkNow := Int(D / 10000000.0) - 11644473600.0;
+End;
+
+Function CkDays(Y, M, D : LongInt) : Double;
+Var N : Double;
+Const Md : Array[1..12] Of LongInt = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334);
+Begin
+  N := (Y - 1970) * 365.0;
+  { annees bissextiles avant Y }
+  N := N + ((Y - 1) Div 4 - 1969 Div 4) - ((Y - 1) Div 100 - 1969 Div 100) + ((Y - 1) Div 400 - 1969 Div 400);
+  N := N + Md[M] + D - 1;
+  If (M > 2) And (((Y Mod 4 = 0) And (Y Mod 100 <> 0)) Or (Y Mod 400 = 0)) Then N := N + 1;
+  CkDays := N;
+End;
+
+{ date d'un attribut Expires : algorithme de la section 5.1.1 }
+Function CkParseDate(S : String; Var T : Double) : Boolean;
+Var I, J, K, Hh, Mi, Ss, Dd, Mo, Yy, V, Code : LongInt; Tok, L : String;
+    FTime, FDay, FMon, FYear : Boolean;
+Const Mons : String[36] = 'janfebmaraprmayjunjulaugsepoctnovdec';
+Begin
+  CkParseDate := False;
+  FTime := False; FDay := False; FMon := False; FYear := False;
+  Hh := 0; Mi := 0; Ss := 0; Dd := 0; Mo := 0; Yy := 0;
+  I := 1;
+  While I <= Length(S) Do
+  Begin
+    { delimiteurs : %x09 / %x20-2F / %x3B-40 / %x5B-60 / %x7B-7E }
+    While (I <= Length(S)) And ((S[I] = #9) Or ((S[I] >= #32) And (S[I] <= #47)) Or
+          ((S[I] >= #59) And (S[I] <= #64)) Or ((S[I] >= #91) And (S[I] <= #96)) Or
+          ((S[I] >= #123) And (S[I] <= #126))) Do Inc(I);
+    J := I;
+    While (J <= Length(S)) And Not ((S[J] = #9) Or ((S[J] >= #32) And (S[J] <= #47)) Or
+          ((S[J] >= #59) And (S[J] <= #64)) Or ((S[J] >= #91) And (S[J] <= #96)) Or
+          ((S[J] >= #123) And (S[J] <= #126))) Do
+    Begin
+      If S[J] = ':' Then Break;
+      Inc(J);
+    End;
+    { le jeton d'heure contient des ':' : on le prend jusqu'au delimiteur suivant autre que ':' }
+    If (J <= Length(S)) And (S[J] = ':') Then
+    Begin
+      While (J <= Length(S)) And ((S[J] = ':') Or (S[J] In ['0'..'9'])) Do Inc(J);
+    End;
+    Tok := Copy(S, I, J - I);
+    I := J;
+    If Tok = '' Then Continue;
+    L := LowStr(Tok);
+    { heure : 1*2DIGIT ":" 1*2DIGIT ":" 1*2DIGIT }
+    If Not FTime And (Pos(':', Tok) > 0) Then
+    Begin
+      K := Pos(':', Tok);
+      Val(Copy(Tok, 1, K - 1), Hh, Code);
+      If (Code = 0) And (K - 1 >= 1) And (K - 1 <= 2) Then
+      Begin
+        Delete(Tok, 1, K);
+        K := Pos(':', Tok);
+        If (K >= 2) And (K <= 3) Then
+        Begin
+          Val(Copy(Tok, 1, K - 1), Mi, Code);
+          If Code = 0 Then
+          Begin
+            Delete(Tok, 1, K);
+            V := 1;
+            While (V <= Length(Tok)) And (Tok[V] In ['0'..'9']) Do Inc(V);
+            If (V >= 2) And (V <= 3) Then
+            Begin
+              Val(Copy(Tok, 1, V - 1), Ss, Code);
+              If Code = 0 Then FTime := True;
+            End;
+          End;
+        End;
+      End;
+      Continue;
+    End;
+    { jour : 1*2DIGIT ( non-digit *OCTET ) }
+    If Not FDay And (Tok[1] In ['0'..'9']) Then
+    Begin
+      K := 1;
+      While (K <= Length(Tok)) And (Tok[K] In ['0'..'9']) Do Inc(K);
+      If K - 1 <= 2 Then
+      Begin
+        Val(Copy(Tok, 1, K - 1), Dd, Code);
+        FDay := True;
+        Continue;
+      End;
+    End;
+    { mois : les trois premieres lettres }
+    If Not FMon And (Length(L) >= 3) Then
+    Begin
+      K := Pos(Copy(L, 1, 3), Mons);
+      If (K > 0) And ((K - 1) Mod 3 = 0) Then
+      Begin
+        Mo := (K - 1) Div 3 + 1;
+        FMon := True;
+        Continue;
+      End;
+    End;
+    { annee : 2*4DIGIT }
+    If Not FYear And (Tok[1] In ['0'..'9']) Then
+    Begin
+      K := 1;
+      While (K <= Length(Tok)) And (Tok[K] In ['0'..'9']) Do Inc(K);
+      If (K - 1 >= 2) And (K - 1 <= 4) Then
+      Begin
+        Val(Copy(Tok, 1, K - 1), Yy, Code);
+        FYear := True;
+        Continue;
+      End;
+    End;
+  End;
+  If FYear And (Yy >= 70) And (Yy <= 99) Then Yy := Yy + 1900;
+  If FYear And (Yy >= 0) And (Yy <= 69) Then Yy := Yy + 2000;
+  If Not (FTime And FDay And FMon And FYear) Then Exit;
+  If (Dd < 1) Or (Dd > 31) Or (Yy < 1601) Or (Hh > 23) Or (Mi > 59) Or (Ss > 59) Then Exit;
+  If Yy > 9999 Then Yy := 9999;
+  T := CkDays(Yy, Mo, Dd) * 86400.0 + Hh * 3600.0 + Mi * 60.0 + Ss;
+  CkParseDate := True;
+End;
+
+Function CkIsIp(H : String) : Boolean;
+Var I : LongInt;
+Begin
+  CkIsIp := True;
+  If (H <> '') And (H[1] = '[') Then Exit;
+  For I := 1 To Length(H) Do
+    If Not (H[I] In ['0'..'9', '.']) Then
+    Begin
+      CkIsIp := False;
+      Exit;
+    End;
+End;
+
+{ correspondance de domaine (5.1.3) }
+Function CkDomainMatch(Host, Dom : String) : Boolean;
+Begin
+  CkDomainMatch := False;
+  If Host = Dom Then
+  Begin
+    CkDomainMatch := True;
+    Exit;
+  End;
+  If CkIsIp(Host) Or (Length(Host) <= Length(Dom)) Then Exit;
+  If Copy(Host, Length(Host) - Length(Dom), 255) = '.' + Dom Then CkDomainMatch := True;
+End;
+
+{ chemin par defaut (5.1.4) : jusqu'au dernier '/' exclu }
+Function CkDefaultPath(P : String) : String;
+Var K : LongInt;
+Begin
+  K := Pos('?', P);
+  If K > 0 Then P := Copy(P, 1, K - 1);
+  If (P = '') Or (P[1] <> '/') Then
+  Begin
+    CkDefaultPath := '/';
+    Exit;
+  End;
+  K := Length(P);
+  While (K > 1) And (P[K] <> '/') Do Dec(K);
+  If K <= 1 Then CkDefaultPath := '/' Else CkDefaultPath := Copy(P, 1, K - 1);
+End;
+
+{ correspondance de chemin (5.1.4) }
+Function CkPathMatch(ReqPath, CPath : String) : Boolean;
+Begin
+  CkPathMatch := False;
+  If ReqPath = CPath Then CkPathMatch := True
+  Else If (Length(ReqPath) > Length(CPath)) And (Copy(ReqPath, 1, Length(CPath)) = CPath) Then
+  Begin
+    If (CPath[Length(CPath)] = '/') Or (ReqPath[Length(CPath) + 1] = '/') Then CkPathMatch := True;
+  End;
+End;
+
+{ suffixes publics courants (Domain=co.uk est refuse) }
+Function CkPublicSuffix(D : String) : Boolean;
+Begin
+  CkPublicSuffix := (Pos('.', D) = 0) Or
+    (D = 'co.uk') Or (D = 'org.uk') Or (D = 'ac.uk') Or (D = 'gov.uk') Or (D = 'com.au') Or
+    (D = 'net.au') Or (D = 'org.au') Or (D = 'co.jp') Or (D = 'ne.jp') Or (D = 'or.jp') Or
+    (D = 'co.nz') Or (D = 'com.br') Or (D = 'com.cn') Or (D = 'com.mx') Or (D = 'co.in') Or
+    (D = 'qc.ca') Or (D = 'on.ca') Or (D = 'bc.ca') Or (D = 'gouv.fr') Or (D = 'com.fr') Or
+    (D = 'github.io') Or (D = 'blogspot.com') Or (D = 'appspot.com') Or (D = 'herokuapp.com');
+End;
+
+Procedure CkRemove(K : LongInt);
+Begin
+  If CkUsed[K] And CkPersist[K] Then CkDirty := True;
+  CkUsed[K] := False;
+End;
+
+{ expires retires ; Exc : cookie a garder }
+Procedure CkPurge;
+Var K : LongInt; T : Double;
+Begin
+  T := CkNow;
+  For K := 0 To CkN - 1 Do
+    If CkUsed[K] And CkPersist[K] And (CkExpiry[K] <= T) Then CkRemove(K);
+End;
+
+{ place libre : sinon le cookie le moins recemment utilise }
+Function CkSlot(Dom : String) : LongInt;
+Var K, Best, N : LongInt;
+Begin
+  CkPurge;
+  { limite par domaine }
+  N := 0; Best := -1;
+  For K := 0 To CkN - 1 Do
+    If CkUsed[K] And (CkDomain[K] = Dom) Then
+    Begin
+      Inc(N);
+      If (Best < 0) Or (CkAccess[K] < CkAccess[Best]) Then Best := K;
+    End;
+  If (N >= CK_PERDOM) And (Best >= 0) Then CkRemove(Best);
+  For K := 0 To CkN - 1 Do
+    If Not CkUsed[K] Then
+    Begin
+      CkSlot := K;
+      Exit;
+    End;
+  If CkN < CK_MAX Then
+  Begin
+    CkSlot := CkN;
+    Inc(CkN);
+    Exit;
+  End;
+  Best := 0;
+  For K := 1 To CkN - 1 Do
+    If CkAccess[K] < CkAccess[Best] Then Best := K;
+  CkRemove(Best);
+  CkSlot := Best;
+End;
+
+{ Set-Cookie (texte A..A+L-1) recu pour Host/Path ; Secure : la requete
+  etait en https ; Http : recu par HTTP (sinon document.cookie) }
+Procedure CkSetCookie(A, L : LongInt; Host, ReqPath : String; Secure, Http : Boolean);
+Var I, J, E, K, Old, Code : LongInt; Nm, AvN, AvV, Dom, Pth : String; ValA, ValL : LongInt;
+    Expiry, Max, T : Double; HasMax, HasExp, Persist, CSecure, CHttp, DomAttr : Boolean; Same : Byte;
+    C : LongInt;
+Begin
+  { nom=valeur jusqu'au premier ';' }
+  E := 0;
+  While (E < L) And (RdB(A + E) <> 59) Do Inc(E);
+  I := 0;
+  While (I < E) And (RdB(A + I) <> 61) Do Inc(I);
+  If I >= E Then Exit;                           { pas de '=' : ignore }
+  Nm := '';
+  For J := 0 To I - 1 Do
+    If Length(Nm) < 255 Then Nm := Nm + Chr(RdB(A + J));
+  Nm := TrimS(Nm);
+  ValA := A + I + 1; ValL := E - I - 1;
+  { espaces autour de la valeur }
+  While (ValL > 0) And (RdB(ValA) In [32, 9]) Do
+  Begin
+    Inc(ValA); Dec(ValL);
+  End;
+  While (ValL > 0) And (RdB(ValA + ValL - 1) In [32, 9]) Do Dec(ValL);
+  If (Nm = '') Or (ValL + Length(Nm) > CK_VALMAX) Then Exit;
+  For J := 1 To Length(Nm) Do
+    If Nm[J] < #32 Then Exit;
+  For J := 0 To ValL - 1 Do
+  Begin
+    C := RdB(ValA + J);
+    If (C < 32) And (C <> 9) Then Exit;
+  End;
+  { attributs }
+  HasMax := False; HasExp := False; Dom := ''; Pth := ''; CSecure := False; CHttp := False; Same := 0;
+  Max := 0; Expiry := 0;
+  I := E;
+  While I < L Do
+  Begin
+    Inc(I);                                      { ';' }
+    J := I;
+    While (J < L) And (RdB(A + J) <> 59) Do Inc(J);
+    AvN := ''; AvV := ''; K := I;
+    While (K < J) And (RdB(A + K) <> 61) Do
+    Begin
+      If Length(AvN) < 255 Then AvN := AvN + Chr(RdB(A + K));
+      Inc(K);
+    End;
+    If K < J Then
+      For K := K + 1 To J - 1 Do
+        If Length(AvV) < 255 Then AvV := AvV + Chr(RdB(A + K));
+    AvN := LowStr(TrimS(AvN)); AvV := TrimS(AvV);
+    I := J;
+    If AvN = 'expires' Then
+    Begin
+      If CkParseDate(AvV, T) Then
+      Begin
+        Expiry := T; HasExp := True;
+      End;
+    End
+    Else If AvN = 'max-age' Then
+    Begin
+      If (AvV <> '') And ((AvV[1] In ['0'..'9']) Or (AvV[1] = '-')) Then
+      Begin
+        Val(AvV, K, Code);
+        If Code = 0 Then
+        Begin
+          If K <= 0 Then Max := -1E12 Else Max := K;
+          HasMax := True;
+        End
+        Else If AvV[1] <> '-' Then
+        Begin
+          Max := 1E9; HasMax := True;               { tres grand nombre }
+        End;
+      End;
+    End
+    Else If AvN = 'domain' Then
+    Begin
+      If AvV <> '' Then
+      Begin
+        If AvV[1] = '.' Then Delete(AvV, 1, 1);
+        Dom := LowStr(AvV);
+      End;
+    End
+    Else If AvN = 'path' Then
+    Begin
+      If (AvV <> '') And (AvV[1] = '/') Then Pth := AvV Else Pth := '';
+    End
+    Else If AvN = 'secure' Then CSecure := True
+    Else If AvN = 'httponly' Then CHttp := True
+    Else If AvN = 'samesite' Then
+    Begin
+      AvV := LowStr(AvV);
+      If AvV = 'strict' Then Same := 2 Else If AvV = 'lax' Then Same := 1 Else If AvV = 'none' Then Same := 3;
+    End;
+  End;
+  { modele de stockage (5.3) }
+  Host := LowStr(Host);
+  T := CkNow;
+  Persist := HasMax Or HasExp;
+  If HasMax Then Expiry := T + Max;
+  If Dom <> '' Then
+  Begin
+    If CkPublicSuffix(Dom) Then
+    Begin
+      If Dom <> Host Then Exit;
+      Dom := '';
+    End;
+  End;
+  DomAttr := Dom <> '';
+  If DomAttr Then
+  Begin
+    If Not CkDomainMatch(Host, Dom) Then Exit;
+  End
+  Else Dom := Host;
+  If Dom = '' Then Exit;
+  If Pth = '' Then Pth := CkDefaultPath(ReqPath);
+  If Not Http And CHttp Then Exit;
+  { RFC 6265bis : Secure seulement depuis https ; prefixes __Secure- et __Host- }
+  If CSecure And Not Secure Then Exit;
+  If (Copy(Nm, 1, 9) = '__Secure-') And Not CSecure Then Exit;
+  If (Copy(Nm, 1, 7) = '__Host-') And (Not CSecure Or (Pth <> '/') Or (Dom <> Host)) Then Exit;
+  { cookie existant de meme nom, domaine, chemin }
+  Old := -1;
+  For K := 0 To CkN - 1 Do
+    If CkUsed[K] And (CkName[K] = Nm) And (CkDomain[K] = Dom) And (CkPath[K] = Pth) Then Old := K;
+  If (Old >= 0) And CkHttpOnly[Old] And Not Http Then Exit;
+  If Persist And (Expiry <= T) Then
+  Begin
+    { date passee : effacement }
+    If Old >= 0 Then CkRemove(Old);
+    Exit;
+  End;
+  If Old >= 0 Then K := Old Else K := CkSlot(Dom);
+  If CkVal[K] = 0 Then CkVal[K] := MemAlloc(CK_VALMAX + 16);
+  If CkVal[K] = 0 Then Exit;
+  If Old < 0 Then
+  Begin
+    CkSeq := CkSeq + 1;
+    CkCreated[K] := T * 1000000.0 + CkSeq;       { ordre de creation }
+  End;
+  CkUsed[K] := True;
+  CkName[K] := Nm; CkDomain[K] := Dom; CkPath[K] := Pth;
+  MemCopy(ValA, CkVal[K], ValL); CkVLen[K] := ValL;
+  CkHostOnly[K] := Not DomAttr;
+  CkSecure[K] := CSecure; CkHttpOnly[K] := CHttp; CkSameSite[K] := Same;
+  CkPersist[K] := Persist;
+  If Persist Then CkExpiry[K] := Expiry Else CkExpiry[K] := 0;
+  CkAccess[K] := T;
+  If Persist Or (Old >= 0) Then CkDirty := True;
+  Trace('cookie ' + Dom + Pth + ' ' + Nm);
+End;
+
+Procedure CkSetHeader(A, L : LongInt; Host, ReqPath : String; Secure, Http : Boolean);
+Begin
+  CkSetCookie(A, L, Host, ReqPath, Secure, Http);
+End;
+
+{ en-tete Cookie (5.4) pour Host/Path dans Dst (Cap octets) ; Http : pour
+  une requete (sinon document.cookie : sans HttpOnly) ; rend la longueur }
+Function CkGetHeader(Host, ReqPath : String; Secure, Http : Boolean; Dst, Cap : LongInt) : LongInt;
+Var K, J, N, Cnt, Best : LongInt; Taken : Array[0..CK_MAX - 1] Of Boolean; T : Double; Ok : Boolean;
+Begin
+  CkGetHeader := 0;
+  Host := LowStr(Host);
+  If Host = '' Then Exit;
+  K := Pos('?', ReqPath);
+  If K > 0 Then ReqPath := Copy(ReqPath, 1, K - 1);
+  If ReqPath = '' Then ReqPath := '/';
+  CkPurge;
+  T := CkNow;
+  For K := 0 To CkN - 1 Do
+  Begin
+    Ok := CkUsed[K];
+    If Ok Then
+    Begin
+      If CkHostOnly[K] Then Ok := Host = CkDomain[K] Else Ok := CkDomainMatch(Host, CkDomain[K]);
+    End;
+    If Ok Then Ok := CkPathMatch(ReqPath, CkPath[K]);
+    If Ok And CkSecure[K] And Not Secure Then Ok := False;
+    If Ok And CkHttpOnly[K] And Not Http Then Ok := False;
+    Taken[K] := Not Ok;
+  End;
+  N := 0; Cnt := 0;
+  Repeat
+    { chemin le plus long, puis le plus ancien }
+    Best := -1;
+    For K := 0 To CkN - 1 Do
+      If Not Taken[K] Then
+        If (Best < 0) Or (Length(CkPath[K]) > Length(CkPath[Best])) Or
+           ((Length(CkPath[K]) = Length(CkPath[Best])) And (CkCreated[K] < CkCreated[Best])) Then Best := K;
+    If Best < 0 Then Break;
+    Taken[Best] := True;
+    If N + Length(CkName[Best]) + CkVLen[Best] + 4 > Cap Then Break;
+    If Cnt > 0 Then
+    Begin
+      WrB(Dst + N, 59); WrB(Dst + N + 1, 32);
+      N := N + 2;
+    End;
+    For J := 1 To Length(CkName[Best]) Do WrB(Dst + N + J - 1, Ord(CkName[Best][J]));
+    N := N + Length(CkName[Best]);
+    WrB(Dst + N, 61); Inc(N);
+    MemCopy(CkVal[Best], Dst + N, CkVLen[Best]);
+    N := N + CkVLen[Best];
+    CkAccess[Best] := T;
+    Inc(Cnt);
+  Until False;
+  CkGetHeader := N;
+End;
+
+{ ---- persistance : COOKIES.TXT (format Netscape, #HttpOnly_) ---- }
+
+Function CkFile : String;
+Var B : Array[0..299] Of Byte; N : LongInt;
+Begin
+  N := GetWindowsDirectoryA(LongInt(@B), 260);
+  If (N <= 0) Or (N > 250) Then CkFile := 'C:\WINDOWS\COOKIES.TXT'
+  Else CkFile := GetZ(LongInt(@B)) + '\COOKIES.TXT';
+End;
+
+Function CkNumStr(D : Double) : String;
+Var S : String;
+Begin
+  Str(D:0:0, S);
+  CkNumStr := S;
+End;
+
+Procedure CkSave;
+Var H, K, N, W, Buf : LongInt; S : String; Nb : Array[0..299] Of Byte;
+Begin
+  CkDirty := False;
+  Buf := MemAlloc(CK_MAX * (CK_VALMAX + 600) Div 8 + 65536);
+  If Buf = 0 Then Exit;
+  N := 0;
+  S := '# Netscape HTTP Cookie File (Navigateur Web de Pasdows 95)' + #13#10;
+  For K := 1 To Length(S) Do WrB(Buf + N + K - 1, Ord(S[K]));
+  N := N + Length(S);
+  For K := 0 To CkN - 1 Do
+    If CkUsed[K] And CkPersist[K] And (N < CK_MAX * (CK_VALMAX + 600) Div 8) Then
+    Begin
+      S := '';
+      If CkHttpOnly[K] Then S := '#HttpOnly_';
+      If CkHostOnly[K] Then S := S + CkDomain[K] + #9'FALSE'#9 Else S := S + '.' + CkDomain[K] + #9'TRUE'#9;
+      S := S + CkPath[K] + #9;
+      If CkSecure[K] Then S := S + 'TRUE' Else S := S + 'FALSE';
+      S := S + #9 + CkNumStr(CkExpiry[K]) + #9 + CkName[K] + #9;
+      For W := 1 To Length(S) Do WrB(Buf + N + W - 1, Ord(S[W]));
+      N := N + Length(S);
+      MemCopy(CkVal[K], Buf + N, CkVLen[K]);
+      N := N + CkVLen[K];
+      WrB(Buf + N, 13); WrB(Buf + N + 1, 10);
+      N := N + 2;
+    End;
+  PutZ(LongInt(@Nb), CkFile);
+  H := CreateFileA(LongInt(@Nb), $40000000, 0, 0, 2, $80, 0);
+  If H <> -1 Then
+  Begin
+    Dummy := WriteFile(H, Buf, N, LongInt(@W), 0);
+    Dummy := CloseHandle(H);
+  End;
+End;
+
+Procedure CkLoad;
+Var H, N, R, Buf, I, J, F, K, Code : LongInt; Nb : Array[0..299] Of Byte; Fld : Array[0..6] Of String;
+    HttpOnly : Boolean; T, E : Double; Line : String;
+Begin
+  CkLoaded := True;
+  PutZ(LongInt(@Nb), CkFile);
+  H := CreateFileA(LongInt(@Nb), $80000000, 1, 0, 3, $80, 0);
+  If H = -1 Then Exit;
+  Buf := MemAlloc(1048576 + 16);
+  If Buf = 0 Then
+  Begin
+    Dummy := CloseHandle(H);
+    Exit;
+  End;
+  N := 0;
+  If ReadFile(H, Buf, 1048576, LongInt(@N), 0) = 0 Then N := 0;
+  Dummy := CloseHandle(H);
+  T := CkNow;
+  I := 0;
+  While I < N Do
+  Begin
+    J := I;
+    While (J < N) And (RdB(Buf + J) <> 10) Do Inc(J);
+    { champs separes par des tabulations ; la valeur peut depasser 255 }
+    F := 0; K := I;
+    For F := 0 To 6 Do Fld[F] := '';
+    F := 0;
+    While (K < J) And (F < 6) Do
+    Begin
+      If RdB(Buf + K) = 9 Then Inc(F)
+      Else If Length(Fld[F]) < 255 Then Fld[F] := Fld[F] + Chr(RdB(Buf + K));
+      Inc(K);
+    End;
+    HttpOnly := Copy(Fld[0], 1, 10) = '#HttpOnly_';
+    If HttpOnly Then Delete(Fld[0], 1, 10);
+    If (F = 6) And (Fld[0] <> '') And (Fld[0][1] <> '#') And (CkN < CK_MAX) Then
+    Begin
+      Val(Fld[4], R, Code);
+      E := 0;
+      For R := 1 To Length(Fld[4]) Do
+        If Fld[4][R] In ['0'..'9'] Then E := E * 10 + Ord(Fld[4][R]) - 48;
+      R := J;
+      If (R > K) And (RdB(Buf + R - 1) = 13) Then Dec(R);
+      If (E > T) And (R - K <= CK_VALMAX) Then
+      Begin
+        F := CkN; Inc(CkN);
+        CkVal[F] := MemAlloc(CK_VALMAX + 16);
+        If CkVal[F] <> 0 Then
+        Begin
+          CkUsed[F] := True;
+          CkHostOnly[F] := Fld[1] = 'FALSE';
+          If Fld[0][1] = '.' Then Delete(Fld[0], 1, 1);
+          CkDomain[F] := LowStr(Fld[0]);
+          CkPath[F] := Fld[2];
+          CkSecure[F] := Fld[3] = 'TRUE';
+          CkHttpOnly[F] := HttpOnly;
+          CkExpiry[F] := E; CkPersist[F] := True;
+          CkName[F] := Fld[5];
+          CkVLen[F] := R - K;
+          MemCopy(Buf + K, CkVal[F], R - K);
+          CkSeq := CkSeq + 1;
+          CkCreated[F] := T * 1000000.0 + CkSeq;
+          CkAccess[F] := T;
+          CkSameSite[F] := 0;
+        End;
+      End;
+    End;
+    I := J + 1;
+  End;
+End;
+
+{ Set-Cookie de la reponse (en-tetes bruts A..A+L-1, lignes CR LF) }
+Procedure CkFromResponse(A, L : LongInt; Host, ReqPath : String; Secure : Boolean);
+Var I, J, K : LongInt; Ok : Boolean;
+Const SC : String[11] = 'set-cookie:';
+Begin
+  I := 0;
+  While I < L Do
+  Begin
+    J := I;
+    While (J < L) And (RdB(A + J) <> 13) And (RdB(A + J) <> 10) Do Inc(J);
+    If J - I > 11 Then
+    Begin
+      Ok := True;
+      For K := 1 To 11 Do
+        If Chr(RdB(A + I + K - 1) Or $20) <> SC[K] Then Ok := False;
+      If Ok Then
+      Begin
+        K := I + 11;
+        While (K < J) And (RdB(A + K) = 32) Do Inc(K);
+        CkSetHeader(A + K, J - K, Host, ReqPath, Secure, True);
+      End;
+    End;
+    I := J;
+    While (I < L) And ((RdB(A + I) = 13) Or (RdB(A + I) = 10)) Do Inc(I);
+  End;
+End;
+
 { une requete HTTP ou HTTPS par WININET ; FStatus : code HTTP, ou -1
   (erreur, FErr). Les redirections sont suivies par FetchUrl
   (INTERNET_FLAG_NO_AUTO_REDIRECT), comme dans la version d'OS/2. }
 Procedure HttpOnce(Url : String);
 Var C, R, N, K, Fl, Port, Cap : LongInt;
-    Host, PathQ, Hdr, Px, Verb, Scheme : String;
+    Host, PathQ, Hdr, Px, Verb, Scheme, CookiePath : String;
     Ab, Pb, Hb, Ob, Vb, Xb : Array[0..299] Of Byte;
 Begin
   FStatus := -1; FCType := ''; FLocation := ''; FTotal := 0;
@@ -1212,6 +1849,18 @@ Begin
     Exit;
   End;
   Scheme := UScheme; Host := UHost; Port := UPort; PathQ := UPath;
+  CookiePath := PathQ;
+  If FLong Then
+  Begin
+    CookiePath := '';
+    K := 0;
+    While (FLongPath[K] <> 0) And (FLongPath[K] <> 63) And (Length(CookiePath) < 250) Do
+    Begin
+      CookiePath := CookiePath + Chr(FLongPath[K]);
+      Inc(K);
+    End;
+  End;
+  If Not CkLoaded Then CkLoad;
   If (Scheme <> 'http') And (Scheme <> 'https') Then
   Begin
     FErr := 'Protocole non pris en charge : ' + Scheme + '://';
@@ -1285,8 +1934,25 @@ Begin
       MemCopy(FBodyBuf, LongInt(@FNet), N);
     End;
   End;
-  If FLong Then K := HttpSendRequestA(R, LongInt(@FHdr), MinI(FXHdrLen, 4000), LongInt(@FNet), N)
-  Else K := HttpSendRequestA(R, LongInt(@Xb), Length(Hdr), LongInt(@FNet), N);
+  { en-tetes : ceux du formulaire ou du JavaScript, puis Cookie (RFC 6265) }
+  If FLong Then Cap := MinI(FXHdrLen, 4000)
+  Else
+  Begin
+    Cap := Length(Hdr);
+    For K := 1 To Cap Do FHdr[K - 1] := Ord(Hdr[K]);
+  End;
+  Px := CookiePath;
+  K := CkGetHeader(Host, Px, Scheme = 'https', True, LongInt(@FHdr) + Cap + 8, SizeOf(FHdr) - Cap - 16);
+  If K > 0 Then
+  Begin
+    Hdr := 'Cookie: ';
+    For Fl := 1 To 8 Do FHdr[Cap + Fl - 1] := Ord(Hdr[Fl]);
+    Cap := Cap + 8 + K;
+    FHdr[Cap] := 13; FHdr[Cap + 1] := 10;
+    Cap := Cap + 2;
+  End;
+  FHdr[Cap] := 0;
+  K := HttpSendRequestA(R, LongInt(@FHdr), Cap, LongInt(@FNet), N);
   If K = 0 Then
   Begin
     If Scheme = 'https' Then
@@ -1304,12 +1970,11 @@ Begin
   FStatus := SVal(HttpHeader(R, HTTP_QUERY_STATUS_CODE), -1);
   FCType := LowStr(HttpHeader(R, HTTP_QUERY_CONTENT_TYPE));
   FLocation := HttpHeader(R, HTTP_QUERY_LOCATION);
+  { en-tetes bruts : Set-Cookie (magasin), et pour le JavaScript }
   FRawHdrLen := 0;
-  If FLong Then
-  Begin
-    N := SizeOf(FHdr) - 1;
-    If HttpQueryInfoA(R, 22, LongInt(@FHdr), LongInt(@N), 0) <> 0 Then FRawHdrLen := MinI(N, SizeOf(FHdr) - 1);
-  End;
+  N := SizeOf(FHdr) - 1;
+  If HttpQueryInfoA(R, 22, LongInt(@FHdr), LongInt(@N), 0) <> 0 Then FRawHdrLen := MinI(N, SizeOf(FHdr) - 1);
+  If FRawHdrLen > 0 Then CkFromResponse(LongInt(@FHdr), FRawHdrLen, Host, CookiePath, Scheme = 'https');
   { corps de la reponse (Content-Length, blocs : decodes par WININET) }
   Repeat
     If FAbort <> 0 Then
@@ -42670,8 +43335,6 @@ End;
 
 Function GetAsyncKeyState(K : LongInt) : LongInt; stdcall;
   external 'user32.dll' name 'GetAsyncKeyState';
-Procedure GetSystemTimeAsFileTime(P : LongInt); stdcall;
-  external 'kernel32.dll' name 'GetSystemTimeAsFileTime';
 Procedure NetLogAdd(U : String); Forward;
 
 Const
@@ -42697,7 +43360,6 @@ Var
   JsConGen : LongInt;            { change a chaque ajout (rafraichir la console) }
   JsScriptN, JsFuncN, JsErrCount : LongInt;
   JsLastErr : String;
-  JsDocCookie : String;
   JsTmUsed : Array[0..JS_MAXTIMERS - 1] Of Boolean;
   JsTmAt, JsTmEvery, JsTmId : Array[0..JS_MAXTIMERS - 1] Of LongInt;
   JsTmNext : LongInt;
@@ -44413,6 +45075,7 @@ End;
 
 Function BwCookieGet : LongInt; Forward;
 Procedure BwCookieSet(S : LongInt); Forward;
+Function BwUtf8Put(S, Dst, Cap : LongInt; Pct : Boolean) : LongInt; Forward;
 
 Procedure BwGetProp(N : PNode; Id : LongInt; Var R : TJx);
 Var K, X, Y, W, H : LongInt; C : PNode; P : PAttr; S : String; D : Double;
@@ -46000,41 +46663,47 @@ End;
 { magasin simple : une chaine "nom=valeur; nom2=valeur2" (remplace par
   le magasin RFC 6265 du navigateur, voir CkXxx) }
 
-Function BwCookieGet : LongInt;
+{ chemin de l'adresse de la page (sans requete) }
+Function BwUrlPath(U : String) : String;
+Var K : LongInt;
 Begin
-  BwCookieGet := BwJs(JsDocCookie);
+  BwUrlPath := '/';
+  K := Pos('://', U);
+  If K = 0 Then Exit;
+  Delete(U, 1, K + 2);
+  K := 1;
+  While (K <= Length(U)) And Not (U[K] In ['/', '?', '#']) Do Inc(K);
+  U := Copy(U, K, 255);
+  K := Pos('?', U); If K > 0 Then U := Copy(U, 1, K - 1);
+  K := Pos('#', U); If K > 0 Then U := Copy(U, 1, K - 1);
+  If (U = '') Or (U[1] <> '/') Then U := '/' + U;
+  BwUrlPath := U;
+End;
+
+{ document.cookie : le magasin RFC 6265, sans les cookies HttpOnly }
+Function BwCookieGet : LongInt;
+Var A, N : LongInt;
+Begin
+  If Not CkLoaded Then CkLoad;
+  A := ArAlloc(65536);
+  If A = 0 Then
+  Begin
+    BwCookieGet := JxAt[A_EMPTY];
+    Exit;
+  End;
+  N := CkGetHeader(BwHostOf(JsPageUrl), BwUrlPath(JsPageUrl), StartsWith(LowStr(JsPageUrl), 'https:'), False, A, 65000);
+  BwCookieGet := BwUtf8Str(A, N);
 End;
 
 Procedure BwCookieSet(S : LongInt);
-Var C, Nm, Cur, Part, R : String; K : LongInt;
+Var A, N : LongInt;
 Begin
-  C := BwPStr(S);
-  K := Pos(';', C);
-  If K > 0 Then C := Copy(C, 1, K - 1);
-  C := TrimS(C);
-  K := Pos('=', C);
-  If K = 0 Then Exit;
-  Nm := TrimS(Copy(C, 1, K - 1));
-  { remplace un cookie du meme nom }
-  Cur := JsDocCookie; R := '';
-  While Cur <> '' Do
-  Begin
-    K := Pos(';', Cur);
-    If K = 0 Then K := Length(Cur) + 1;
-    Part := TrimS(Copy(Cur, 1, K - 1));
-    Delete(Cur, 1, K);
-    If (Part <> '') And (Copy(Part, 1, Length(Nm) + 1) <> Nm + '=') Then
-    Begin
-      If R <> '' Then R := R + '; ';
-      R := R + Part;
-    End;
-  End;
-  If Length(R) + Length(C) < 250 Then
-  Begin
-    If R <> '' Then R := R + '; ';
-    R := R + C;
-  End;
-  JsDocCookie := R;
+  If Not CkLoaded Then CkLoad;
+  If Not (StartsWith(LowStr(JsPageUrl), 'http:') Or StartsWith(LowStr(JsPageUrl), 'https:')) Then Exit;
+  A := ArAlloc(16384);
+  If A = 0 Then Exit;
+  N := BwUtf8Put(S, A, 16000, False);
+  CkSetHeader(A, N, BwHostOf(JsPageUrl), BwUrlPath(JsPageUrl), StartsWith(LowStr(JsPageUrl), 'https:'), False);
 End;
 
 { ---------------- stockage (localStorage, sessionStorage) ---------------- }
@@ -50101,6 +50770,7 @@ End;
 Procedure TimerTick;
 Var S : String;
 Begin
+  If CkDirty And (FBusy = 0) Then CkSave;
   If (FBusy = 0) And (FDone <> 0) Then
   Begin
     FDone := 0;
@@ -52491,7 +53161,11 @@ Begin
         Dummy := KillTimer(H, TIMER_ID);
         Dummy := DestroyWindow(H);
       End;
-    WM_DESTROY : PostQuitMessage(0);
+    WM_DESTROY :
+      Begin
+        If CkDirty Then CkSave;
+        PostQuitMessage(0);
+      End;
   Else
     MainProc := DefWindowProcA(H, Msg, WP, LP);
   End;
