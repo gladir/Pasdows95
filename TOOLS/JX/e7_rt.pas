@@ -17,6 +17,8 @@ Type
 
 Var
   JxVs, JxSp : LongInt;            { pile de valeurs (TJx), indice du prochain }
+  JxVsCap : LongInt;               { places de la pile de valeurs (JX_VSCAP, moins si la memoire manque) }
+  JxLowMem : Boolean;              { donne par l'hote : peu de memoire, petite pile de valeurs }
   JxFr : Array[0..JX_MAXFR - 1] Of TJxFrame;
   JxNFr : LongInt;
   JxNat : Array[0..JX_MAXNAT - 1] Of TJxNat;
@@ -432,7 +434,7 @@ Begin
   NA := PJxL(C + JK_NARGS)^; NR := PJxL(C + JK_NREGS)^;
   Fl := PJxL(C + JK_FL)^;
   Bp := JxSp - Argc;
-  If (JxNFr >= JX_MAXFR - 2) Or (Bp + NR + PJxL(C + JK_MAXSTK)^ + 64 >= JX_VSCAP) Then
+  If (JxNFr >= JX_MAXFR - 2) Or (Bp + NR + PJxL(C + JK_MAXSTK)^ + 64 >= JxVsCap) Then
   Begin
     JxSp := Bp - 2;
     JxThrowRange('Maximum call stack size exceeded');
@@ -519,7 +521,7 @@ Begin
           JxThrowRange('Maximum call stack size exceeded');
           Exit;
         End;
-        If JxSp + Argc + 2 >= JX_VSCAP - 64 Then
+        If JxSp + Argc + 2 >= JxVsCap - 64 Then
         Begin
           JxThrowRange('Maximum call stack size exceeded');
           Exit;
@@ -546,7 +548,7 @@ Begin
         L := JxSlot(O, 2)^.P;
         N := JxValsCap(L);
         Base := JxSp;
-        If JxSp + N + Argc >= JX_VSCAP - 64 Then
+        If JxSp + N + Argc >= JxVsCap - 64 Then
         Begin
           JxThrowRange('Maximum call stack size exceeded');
           Exit;

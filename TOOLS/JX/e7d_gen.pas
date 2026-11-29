@@ -45,7 +45,7 @@ Begin
   N := Trunc(JxValAt(S, 7)^.N);
   F := JxValAt(S, 0)^.P;
   C := JxSlot(F, 0)^.P;
-  If (JxNFr >= JX_MAXFR - 2) Or (JxSp + N + PJxL(C + JK_MAXSTK)^ + 64 >= JX_VSCAP) Then
+  If (JxNFr >= JX_MAXFR - 2) Or (JxSp + N + PJxL(C + JK_MAXSTK)^ + 64 >= JxVsCap) Then
   Begin
     JxThrowRange('Maximum call stack size exceeded');
     JxRestoreFrame := -1;
