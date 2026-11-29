@@ -399,6 +399,8 @@ Function SetDIBitsToDevice(D, X, Y, W, H, SX, SY, St, N, B, I,
 
 Function VirtualAlloc(A, N, T, P : LongInt) : LongInt; stdcall;
   external 'kernel32.dll' name 'VirtualAlloc';
+Procedure GlobalMemoryStatus(P : LongInt); stdcall;
+  external 'kernel32.dll' name 'GlobalMemoryStatus';
 Function CreateThread(S, St, F, P, Fl, Id : LongInt) : LongInt; stdcall;
   external 'kernel32.dll' name 'CreateThread';
 Function CloseHandle(H : LongInt) : LongInt; stdcall;
@@ -747,9 +749,15 @@ Var
   ArBase, ArUsed, ArSize : LongInt;
   ArFull : Boolean;
 
+Var
+  SmallMem : Boolean;             { peu de memoire libre au demarrage (machine de 64 Mo) }
+
 Procedure ArenaInit;
 Begin
   ArBase := 0; ArSize := ARENA_SIZE;
+  { peu de memoire : arene de 6 Mo, pour laisser de la place au tas du
+    JavaScript et aux decodeurs d'images }
+  If SmallMem Then ArSize := ARENA_SIZE Div 2;
   While (ArBase = 0) And (ArSize >= 1048576) Do
   Begin
     ArBase := MemAlloc(ArSize);
@@ -4751,6 +4759,7 @@ Var
 Procedure LaInit;
 Begin
   LaSize := 4194304;
+  If SmallMem Then LaSize := 2097152;
   LaBase := MemAlloc(LaSize);
   If LaBase = 0 Then
   Begin
@@ -6879,10 +6888,16 @@ Var
   JBitBuf, JBitCnt, JPos, JEnd : LongInt;
   JBlk, JTmp, JCos, JRow : Array[0..63] Of LongInt;
 
+Var
+  ScSize : LongInt;               { SCRATCH, ou 3 Mo si la memoire manque }
+
 Procedure ScratchInit;
 Begin
   ScBase := 0;
-  ScBase := MemAlloc(SCRATCH);
+  { peu de memoire : 3 Mo (images d'un million de pels environ) ; le
+    reste va au JavaScript }
+  If SmallMem Then ScSize := 3145728 Else ScSize := SCRATCH;
+  ScBase := MemAlloc(ScSize);
   ScUsed := 0;
 End;
 
@@ -6890,7 +6905,7 @@ Function ScAlloc(N : LongInt) : LongInt;
 Begin
   ScAlloc := 0;
   N := (N + 3) And Not 3;
-  If (ScBase = 0) Or (N <= 0) Or (ScUsed + N > SCRATCH) Then
+  If (ScBase = 0) Or (N <= 0) Or (ScUsed + N > ScSize) Then
   Begin
     IErr := True;
     Exit;
@@ -8582,23 +8597,51 @@ Type PByteP = ^Byte;
 
 {$IFDEF WPC}
 { WPC : GetMem prend une taille de 16 bits ; memoire par VirtualAlloc
-  (alignee sur 64 Ko, comme le veut le tas, et mise a zero) }
+  (mise a zero ; alignee sur 64 Ko, comme le veut le tas : c'est la
+  granularite de VirtualAlloc sous Windows et sous Pasdows) }
 {$IFNDEF JXHOST}
 Function VirtualAlloc(A, N, T, P : LongInt) : LongInt; stdcall;
   external 'kernel32.dll' name 'VirtualAlloc';
 {$ENDIF}
+Function JxVirtualFree(A, N, T : LongInt) : LongInt; stdcall;
+  external 'kernel32.dll' name 'VirtualFree';
+
+Var
+  JxMemOrig : LongInt;             { adresse rendue par le dernier JxMemAlloc }
 
 Function JxMemAlloc(N : LongInt) : LongInt;
-Var A : LongInt;
+Var A, R : LongInt;
 Begin
-  A := VirtualAlloc(0, N + 65536, $3000, 4);
-  If A <> 0 Then A := (A + 65535) And Not 65535;
+  A := VirtualAlloc(0, N, $3000, 4);
+  If (A <> 0) And ((A And 65535) <> 0) Then
+  Begin
+    { granularite plus fine : 64 Ko de plus pour aligner }
+    R := JxVirtualFree(A, 0, $8000);
+    A := VirtualAlloc(0, N + 65536, $3000, 4);
+    JxMemOrig := A;
+    If A <> 0 Then A := (A + 65535) And Not 65535;
+  End
+  Else JxMemOrig := A;
   JxMemAlloc := A;
 End;
+
+{ rendre au systeme un bloc de JxMemAlloc (adresse JxMemOrig) }
+Procedure JxMemFree(Orig : LongInt);
+Var R : LongInt;
+Begin
+  If Orig <> 0 Then R := JxVirtualFree(Orig, 0, $8000);
+End;
 {$ELSE}
+Var
+  JxMemOrig : LongInt;
+
 Function JxMemAlloc(N : LongInt) : LongInt;
 Var P : Pointer; A : LongInt;
 Begin
+  JxMemOrig := 0;
+  {$IFDEF FPC}
+  ReturnNilIfGrowHeapFails := True;
+  {$ENDIF}
   GetMem(P, N + 65536);
   If P = Nil Then
   Begin
@@ -8610,6 +8653,10 @@ Begin
   JxMemAlloc := A;
 End;
 
+{ banc d'essai : la memoire n'est pas rendue }
+Procedure JxMemFree(Orig : LongInt);
+Begin
+End;
 {$ENDIF}
 
 {$IFNDEF JXHOST}
@@ -8645,8 +8692,10 @@ Const
   JX_CHHDR = 64;
   JX_MAXSMALL = 32736;
   JX_NCLS = 36;
-  JX_REGCH = 128;                  { morceaux par region (8 Mo) }
-  JX_MAXREG = 40;
+  JX_REGCH = 128;                  { morceaux par region, au plus (8 Mo) }
+  JX_REGCH0 = 16;                  { premiere region : 1 Mo, puis a la demande }
+  JX_KEEPCH = 128;                 { gardes d'une page a l'autre : 8 Mo }
+  JX_MAXREG = 64;
 
 Type
   TJx = Record
@@ -8662,14 +8711,15 @@ Type
 
 Var
   JxChTab : LongInt;               { 65536 LongInt : morceau de chaque adresse }
-  JxRegB, JxRegN : Array[0..JX_MAXREG - 1] Of LongInt;
+  JxRegB, JxRegN, JxRegO : Array[0..JX_MAXREG - 1] Of LongInt;
   JxNReg : LongInt;
   JxClsSz : Array[0..JX_NCLS - 1] Of LongInt;
   JxClsOf : Array[0..128] Of LongInt;    { (taille + 7) shr 3 -> classe (<= 1024) }
   JxFreeHd, JxCurCh : Array[0..JX_NCLS - 1] Of LongInt;
   JxAllocBytes, JxGcLimit, JxLiveBytes, JxGcCount : LongInt;
   JxNoGc : LongInt;
-  JxOutOfMem : Boolean;
+  JxOutOfMem : Boolean;            { tas plein : le script en cours s'arrete }
+  JxSysFull : Boolean;             { le systeme a refuse une region : ne plus redemander }
   JxScratch : LongInt;             { memoire de secours (1 Mo) si le tas est plein }
   JxStackTop : LongInt;            { haut de la pile du processeur (debut du programme) }
   { racines : 0 = TJx[c], 1 = LongInt[c] (pointeurs), 2 = TJx dont le
@@ -8778,22 +8828,28 @@ Function JxNewRegion(MinCh : LongInt) : Boolean;
 Var N, B : LongInt;
 Begin
   JxNewRegion := False;
-  If JxNReg >= JX_MAXREG Then Exit;
-  N := JX_REGCH;
+  { un refus du systeme n'est pas redemande a chaque allocation (des
+    milliers de refus tenaient le noyau occupe, ecran fige) }
+  If JxSysFull Or (JxNReg >= JX_MAXREG) Then Exit;
+  { croissance a la demande : 1 Mo, puis la moitie du tas, 8 Mo au plus }
+  N := JxHeapTotal Div JX_CH Div 2;
+  If N < JX_REGCH0 Then N := JX_REGCH0;
+  If N > JX_REGCH Then N := JX_REGCH;
   If MinCh > N Then N := MinCh;
   B := JxMemAlloc(N * JX_CH);
-  If B = 0 Then
+  If (B = 0) And (N > JX_REGCH0) And (MinCh < N) Then
   Begin
     { moins gros }
-    If MinCh < N Then
-    Begin
-      N := MinCh;
-      If N < 16 Then N := 16;
-      B := JxMemAlloc(N * JX_CH);
-    End;
-    If B = 0 Then Exit;
+    N := MinCh;
+    If N < JX_REGCH0 Then N := JX_REGCH0;
+    B := JxMemAlloc(N * JX_CH);
   End;
-  JxRegB[JxNReg] := B; JxRegN[JxNReg] := N;
+  If B = 0 Then
+  Begin
+    JxSysFull := True;
+    Exit;
+  End;
+  JxRegB[JxNReg] := B; JxRegN[JxNReg] := N; JxRegO[JxNReg] := JxMemOrig;
   Inc(JxNReg);
   JxHeapTotal := JxHeapTotal + N * JX_CH;
   JxNewRegion := True;
@@ -8855,7 +8911,16 @@ Begin
   B := JxTakeRun((Size + JX_CHHDR + JX_CH - 1) Div JX_CH, 3);
   If B = 0 Then
   Begin
-    JxRawAlloc := 0;
+    { memoire refusee : le script s'arrete. Les appelants n'examinent pas
+      tous le resultat ; une adresse nulle ferait ecrire le moteur dans la
+      memoire basse du systeme (sous Pasdows, les polices du noyau) : la
+      zone de secours sert de bloc jetable }
+    JxOutOfMem := True;
+    If (JxScratch <> 0) And (Size <= 1048576 - JX_CHHDR) Then
+    Begin
+      JxZero(JxScratch + JX_CHHDR, Size);
+      JxRawAlloc := JxScratch + JX_CHHDR;
+    End;
     Exit;
   End;
   PJxL(B)^ := Size;
@@ -8865,7 +8930,7 @@ End;
 
 Procedure JxRawFree(P : LongInt);
 Begin
-  If P <> 0 Then JxFreeRun(P - JX_CHHDR);
+  If (P <> 0) And (P <> JxScratch + JX_CHHDR) Then JxFreeRun(P - JX_CHHDR);
 End;
 
 Procedure JxRoot(A, C, T : LongInt);
@@ -8887,6 +8952,8 @@ Begin
   JxAllocBytes := 0; JxGcLimit := 4194304; JxLiveBytes := 0; JxGcCount := 0;
   If JxChTab = 0 Then JxChTab := JxMemAlloc(65536 * 4)
   Else JxZero(JxChTab, 65536 * 4);
+  { zone de secours (1 Mo) avant le tas : elle sert si le tas est plein }
+  If JxScratch = 0 Then JxScratch := JxMemAlloc(1048576);
   { classes de tailles (multiples de 8) }
   S := 16; C := 0;
   While C < JX_NCLS Do
@@ -8916,20 +8983,28 @@ Begin
   Begin
     JxFreeHd[K] := 0; JxCurCh[K] := 0;
   End;
+  JxSysFull := False;
   If Keep > 0 Then
   Begin
-    JxNReg := Keep;
+    { les premieres regions (8 Mo) sont gardees ; celles d'une page
+      gourmande sont rendues au systeme }
+    S := 0; C := 0;
     For K := 0 To Keep - 1 Do
-    Begin
-      JxZero(JxRegB[K], JxRegN[K] * JX_CH);
-      JxHeapTotal := JxHeapTotal + JxRegN[K] * JX_CH;
-    End;
+      If (C = 0) Or (S + JxRegN[K] <= JX_KEEPCH) Then
+      Begin
+        JxZero(JxRegB[K], JxRegN[K] * JX_CH);
+        JxRegB[C] := JxRegB[K]; JxRegN[C] := JxRegN[K]; JxRegO[C] := JxRegO[K];
+        S := S + JxRegN[K];
+        JxHeapTotal := JxHeapTotal + JxRegN[K] * JX_CH;
+        Inc(C);
+      End
+      Else JxMemFree(JxRegO[K]);
+    JxNReg := C;
   End
-  Else JxNewRegion(JX_REGCH);
+  Else JxNewRegion(JX_REGCH0);
   JxMkCap := 16384;
   JxMkStk := JxRawAlloc(JxMkCap * 4);
   JxMkN := 0;
-  If JxScratch = 0 Then JxScratch := JxMemAlloc(1048576);
 End;
 
 { adresse quelconque -> debut de sa cellule vivante (0 : aucune) }
@@ -8964,7 +9039,8 @@ Begin
   If JxMkN >= JxMkCap Then
   Begin
     Nw := JxRawAlloc(JxMkCap * 8);
-    If Nw = 0 Then Exit;          { la cellule restera non parcourue : rare }
+    { la cellule restera non parcourue : rare }
+    If (Nw = 0) Or (Nw = JxScratch + JX_CHHDR) Then Exit;
     JxCopy(JxMkStk, Nw, JxMkCap * 4);
     JxRawFree(JxMkStk);
     JxMkStk := Nw; JxMkCap := JxMkCap * 2;
@@ -9227,7 +9303,9 @@ Begin
       End;
     End;
     If P <> 0 Then Break;
-    If JxNoGc = 0 Then JxCollect Else Break;
+    { tas deja plein : pas de ramasse-miettes a chaque allocation, le
+      script s'arrete a son prochain saut arriere }
+    If (JxNoGc = 0) And Not JxOutOfMem Then JxCollect Else Break;
   End;
   If P = 0 Then
   Begin
@@ -22171,6 +22249,8 @@ Type
 
 Var
   JxVs, JxSp : LongInt;            { pile de valeurs (TJx), indice du prochain }
+  JxVsCap : LongInt;               { places de la pile de valeurs (JX_VSCAP, moins si la memoire manque) }
+  JxLowMem : Boolean;              { donne par l'hote : peu de memoire, petite pile de valeurs }
   JxFr : Array[0..JX_MAXFR - 1] Of TJxFrame;
   JxNFr : LongInt;
   JxNat : Array[0..JX_MAXNAT - 1] Of TJxNat;
@@ -22586,7 +22666,7 @@ Begin
   NA := PJxL(C + JK_NARGS)^; NR := PJxL(C + JK_NREGS)^;
   Fl := PJxL(C + JK_FL)^;
   Bp := JxSp - Argc;
-  If (JxNFr >= JX_MAXFR - 2) Or (Bp + NR + PJxL(C + JK_MAXSTK)^ + 64 >= JX_VSCAP) Then
+  If (JxNFr >= JX_MAXFR - 2) Or (Bp + NR + PJxL(C + JK_MAXSTK)^ + 64 >= JxVsCap) Then
   Begin
     JxSp := Bp - 2;
     JxThrowRange('Maximum call stack size exceeded');
@@ -22673,7 +22753,7 @@ Begin
           JxThrowRange('Maximum call stack size exceeded');
           Exit;
         End;
-        If JxSp + Argc + 2 >= JX_VSCAP - 64 Then
+        If JxSp + Argc + 2 >= JxVsCap - 64 Then
         Begin
           JxThrowRange('Maximum call stack size exceeded');
           Exit;
@@ -22700,7 +22780,7 @@ Begin
         L := JxSlot(O, 2)^.P;
         N := JxValsCap(L);
         Base := JxSp;
-        If JxSp + N + Argc >= JX_VSCAP - 64 Then
+        If JxSp + N + Argc >= JxVsCap - 64 Then
         Begin
           JxThrowRange('Maximum call stack size exceeded');
           Exit;
@@ -24225,14 +24305,15 @@ Begin
           Begin
             { saut arriere (boucle) : budget, crochet de l'hote, arret }
             Dec(JxSteps);
-            If (JxSteps <= 0) Or JxTerm Then
+            If (JxSteps <= 0) Or JxTerm Or JxOutOfMem Then
             Begin
               JxSteps := JX_TICK;
               JxTickHook;
-              If JxStopReq Or JxTerm Then
+              If JxStopReq Or JxTerm Or JxOutOfMem Then
               Begin
                 JxStopReq := False; JxTerm := True;
-                JxThrowRange('script interrompu');
+                If JxOutOfMem Then JxThrowRange('memoire insuffisante')
+                Else JxThrowRange('script interrompu');
                 Continue;
               End;
             End;
@@ -24257,14 +24338,15 @@ Begin
             If I < Pc Then
             Begin
               Dec(JxSteps);
-              If (JxSteps <= 0) Or JxTerm Then
+              If (JxSteps <= 0) Or JxTerm Or JxOutOfMem Then
               Begin
                 JxSteps := JX_TICK;
                 JxTickHook;
-                If JxStopReq Or JxTerm Then
+                If JxStopReq Or JxTerm Or JxOutOfMem Then
                 Begin
                   JxStopReq := False; JxTerm := True;
-                  JxThrowRange('script interrompu');
+                  If JxOutOfMem Then JxThrowRange('memoire insuffisante')
+                  Else JxThrowRange('script interrompu');
                   Continue;
                 End;
               End;
@@ -25409,7 +25491,7 @@ Begin
   N := Trunc(JxValAt(S, 7)^.N);
   F := JxValAt(S, 0)^.P;
   C := JxSlot(F, 0)^.P;
-  If (JxNFr >= JX_MAXFR - 2) Or (JxSp + N + PJxL(C + JK_MAXSTK)^ + 64 >= JX_VSCAP) Then
+  If (JxNFr >= JX_MAXFR - 2) Or (JxSp + N + PJxL(C + JK_MAXSTK)^ + 64 >= JxVsCap) Then
   Begin
     JxThrowRange('Maximum call stack size exceeded');
     JxRestoreFrame := -1;
@@ -43307,12 +43389,36 @@ Begin
   RxBt := 0; RxBtCap := 0; RxBtN := 0;
   JnArena := 0; JnArP := 0; JnArEnd := 0;
   JxHeapInit;
+  { memoire refusee par le systeme : moteur inutilisable, l'hote le voit
+    a JxOutOfMem (rien n'est alloue sur un tas vide) }
+  If (JxNReg = 0) Or (JxScratch = 0) Or (JxMkStk = 0) Or JxOutOfMem Then
+  Begin
+    JxOutOfMem := True;
+    Exit;
+  End;
   UniInit;
   JxObjInit;
   JxChStr := JxRawAlloc(1024);
   PsInitKw;
   CgInitEff;
-  JxVs := JxRawAlloc(JX_VSCAP * 16);
+  JxVsCap := JX_VSCAP;
+  JxVs := 0;
+  If Not JxLowMem Then JxVs := JxRawAlloc(JxVsCap * 16);
+  If (JxVs = 0) Or (JxVs = JxScratch + JX_CHHDR) Then
+  Begin
+    { peu de memoire (machine de 64 Mo) : pile de valeurs de 1 Mo,
+      recursion moins profonde }
+    JxOutOfMem := False; JxSysFull := False;
+    JxVsCap := 65520;
+    JxVs := JxRawAlloc(JxVsCap * 16);
+    If JxVs = JxScratch + JX_CHHDR Then JxVs := 0;
+  End;
+  { pile de valeurs refusee : rien ne doit s'executer }
+  If (JxVs = 0) Or JxOutOfMem Then
+  Begin
+    JxVs := 0; JxOutOfMem := True;
+    Exit;
+  End;
   JxSp := 0; JxNFr := 0; JxNatN := 0; JxNatDepth := 0; JxCurFn := 0;
   JxUndef(JxNewTgt);
   JxRoot(JxVs, LongInt(@JxSp), 2);
@@ -46162,8 +46268,18 @@ Begin
   End;
   If JxTerm Then
   Begin
-    JsConsole('Script arrete (trop long) : ' + BwScriptName, 1);
-    JsLastErr := 'Script arrete (trop long)';
+    If JxOutOfMem Then
+    Begin
+      { tas plein : plus aucun script sur cette page }
+      JsConsole('Script arr' + Chr(136) + 't' + Chr(130) + ' (m' + Chr(130) + 'moire insuffisante) : ' + BwScriptName, 1);
+      JsLastErr := 'Script arr' + Chr(136) + 't' + Chr(130) + ' (m' + Chr(130) + 'moire insuffisante)';
+      JsReady := False;
+    End
+    Else
+    Begin
+      JsConsole('Script arrete (trop long) : ' + BwScriptName, 1);
+      JsLastErr := 'Script arrete (trop long)';
+    End;
     Inc(JsErrCount);
     JxTerm := False; JxStopReq := False; JxExc := False;
     JxJobHead := 0; JxJobTail := 0;
@@ -49146,7 +49262,17 @@ Begin
   JsDirty := False; JsRescan := False; JsNavUrl := ''; JsHistCmd := 0; JsAlertN := 0;
   JsWriteL := 0; JsTitleSet := False; JsScriptN := 0; JsFuncN := 0; JsErrCount := 0; JsLastErr := '';
   BwT0 := KTicks;
+  JxLowMem := SmallMem;
   JxEngineInit;
+  { memoire refusee par le systeme : la page s'affiche sans JavaScript
+    (auparavant, des milliers de demandes refusees figeaient Pasdows) }
+  If (JxChTab = 0) Or (JxNReg = 0) Or (JxScratch = 0) Or (JxMkStk = 0) Or JxOutOfMem Then
+  Begin
+    JsConsole('JavaScript indisponible : m' + Chr(130) + 'moire insuffisante', 1);
+    JsLastErr := 'JavaScript indisponible (m' + Chr(130) + 'moire insuffisante)';
+    Inc(JsErrCount);
+    Exit;
+  End;
   JxPrintHook := BwPrint;
   JxNowHook := BwNow;
   JxTickHook := BwTick;
@@ -49263,6 +49389,11 @@ Begin
   BwSetHook(BH_MUTATED, 'mutated');
   BwSetHook(BH_ONERROR, 'onError');
   BwScriptName := '';
+  If JxOutOfMem Then
+  Begin
+    JsConsole('JavaScript indisponible : m' + Chr(130) + 'moire insuffisante', 1);
+    Exit;
+  End;
   JsReady := True;
 End;
 
@@ -53296,6 +53427,7 @@ End;
 Var
   Sw, Sh, Ww, Wh, K : LongInt;
   StartUrl : String;
+  MemSt : Array[0..7] Of LongInt;
 
 BEGIN
   { haut de la pile : le ramasse-miettes du JavaScript l'examine jusque-la }
@@ -53305,10 +53437,18 @@ BEGIN
   TraceOn := 0;
   Inst := GetModuleHandleA(0);
   MainWnd := 0;
+  { memoire physique libre (GlobalMemoryStatus, dwAvailPhys) : sous
+    48 Mo, le navigateur se fait plus econome }
+  MemSt[3] := 0;
+  GlobalMemoryStatus(LongInt(@MemSt));
+  SmallMem := (MemSt[3] > 0) And (MemSt[3] < 50331648);
   ArenaInit; LaInit;
   SrcBuf := MemAlloc(SRC_MAX + 16);
   ImgBuf := MemAlloc(SRC_MAX + 16);
-  RawBuf := MemAlloc(SRC_MAX + 16); RawLen := 0;
+  { octets bruts de la page (Enregistrer sous) : seulement s'il y a de
+    la place }
+  RawBuf := 0; RawLen := 0;
+  If Not SmallMem Then RawBuf := MemAlloc(SRC_MAX + 16);
   QrWnd := 0; CtxLink := '';
   JsConN := 0; JsConFirst := 0; NetN := 0; LoadingRes := 0; HoverElem := Nil;
   JsPendingOnload := False; JsReady := False; BwRqCur := -1; BwPreBuf := 0;

@@ -449,14 +449,15 @@ Begin
           Begin
             { saut arriere (boucle) : budget, crochet de l'hote, arret }
             Dec(JxSteps);
-            If (JxSteps <= 0) Or JxTerm Then
+            If (JxSteps <= 0) Or JxTerm Or JxOutOfMem Then
             Begin
               JxSteps := JX_TICK;
               JxTickHook;
-              If JxStopReq Or JxTerm Then
+              If JxStopReq Or JxTerm Or JxOutOfMem Then
               Begin
                 JxStopReq := False; JxTerm := True;
-                JxThrowRange('script interrompu');
+                If JxOutOfMem Then JxThrowRange('memoire insuffisante')
+                Else JxThrowRange('script interrompu');
                 Continue;
               End;
             End;
@@ -481,14 +482,15 @@ Begin
             If I < Pc Then
             Begin
               Dec(JxSteps);
-              If (JxSteps <= 0) Or JxTerm Then
+              If (JxSteps <= 0) Or JxTerm Or JxOutOfMem Then
               Begin
                 JxSteps := JX_TICK;
                 JxTickHook;
-                If JxStopReq Or JxTerm Then
+                If JxStopReq Or JxTerm Or JxOutOfMem Then
                 Begin
                   JxStopReq := False; JxTerm := True;
-                  JxThrowRange('script interrompu');
+                  If JxOutOfMem Then JxThrowRange('memoire insuffisante')
+                  Else JxThrowRange('script interrompu');
                   Continue;
                 End;
               End;

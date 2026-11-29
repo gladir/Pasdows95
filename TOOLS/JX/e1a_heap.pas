@@ -22,8 +22,10 @@ Const
   JX_CHHDR = 64;
   JX_MAXSMALL = 32736;
   JX_NCLS = 36;
-  JX_REGCH = 128;                  { morceaux par region (8 Mo) }
-  JX_MAXREG = 40;
+  JX_REGCH = 128;                  { morceaux par region, au plus (8 Mo) }
+  JX_REGCH0 = 16;                  { premiere region : 1 Mo, puis a la demande }
+  JX_KEEPCH = 128;                 { gardes d'une page a l'autre : 8 Mo }
+  JX_MAXREG = 64;
 
 Type
   TJx = Record
@@ -39,14 +41,15 @@ Type
 
 Var
   JxChTab : LongInt;               { 65536 LongInt : morceau de chaque adresse }
-  JxRegB, JxRegN : Array[0..JX_MAXREG - 1] Of LongInt;
+  JxRegB, JxRegN, JxRegO : Array[0..JX_MAXREG - 1] Of LongInt;
   JxNReg : LongInt;
   JxClsSz : Array[0..JX_NCLS - 1] Of LongInt;
   JxClsOf : Array[0..128] Of LongInt;    { (taille + 7) shr 3 -> classe (<= 1024) }
   JxFreeHd, JxCurCh : Array[0..JX_NCLS - 1] Of LongInt;
   JxAllocBytes, JxGcLimit, JxLiveBytes, JxGcCount : LongInt;
   JxNoGc : LongInt;
-  JxOutOfMem : Boolean;
+  JxOutOfMem : Boolean;            { tas plein : le script en cours s'arrete }
+  JxSysFull : Boolean;             { le systeme a refuse une region : ne plus redemander }
   JxScratch : LongInt;             { memoire de secours (1 Mo) si le tas est plein }
   JxStackTop : LongInt;            { haut de la pile du processeur (debut du programme) }
   { racines : 0 = TJx[c], 1 = LongInt[c] (pointeurs), 2 = TJx dont le
@@ -155,22 +158,28 @@ Function JxNewRegion(MinCh : LongInt) : Boolean;
 Var N, B : LongInt;
 Begin
   JxNewRegion := False;
-  If JxNReg >= JX_MAXREG Then Exit;
-  N := JX_REGCH;
+  { un refus du systeme n'est pas redemande a chaque allocation (des
+    milliers de refus tenaient le noyau occupe, ecran fige) }
+  If JxSysFull Or (JxNReg >= JX_MAXREG) Then Exit;
+  { croissance a la demande : 1 Mo, puis la moitie du tas, 8 Mo au plus }
+  N := JxHeapTotal Div JX_CH Div 2;
+  If N < JX_REGCH0 Then N := JX_REGCH0;
+  If N > JX_REGCH Then N := JX_REGCH;
   If MinCh > N Then N := MinCh;
   B := JxMemAlloc(N * JX_CH);
-  If B = 0 Then
+  If (B = 0) And (N > JX_REGCH0) And (MinCh < N) Then
   Begin
     { moins gros }
-    If MinCh < N Then
-    Begin
-      N := MinCh;
-      If N < 16 Then N := 16;
-      B := JxMemAlloc(N * JX_CH);
-    End;
-    If B = 0 Then Exit;
+    N := MinCh;
+    If N < JX_REGCH0 Then N := JX_REGCH0;
+    B := JxMemAlloc(N * JX_CH);
   End;
-  JxRegB[JxNReg] := B; JxRegN[JxNReg] := N;
+  If B = 0 Then
+  Begin
+    JxSysFull := True;
+    Exit;
+  End;
+  JxRegB[JxNReg] := B; JxRegN[JxNReg] := N; JxRegO[JxNReg] := JxMemOrig;
   Inc(JxNReg);
   JxHeapTotal := JxHeapTotal + N * JX_CH;
   JxNewRegion := True;
@@ -232,7 +241,16 @@ Begin
   B := JxTakeRun((Size + JX_CHHDR + JX_CH - 1) Div JX_CH, 3);
   If B = 0 Then
   Begin
-    JxRawAlloc := 0;
+    { memoire refusee : le script s'arrete. Les appelants n'examinent pas
+      tous le resultat ; une adresse nulle ferait ecrire le moteur dans la
+      memoire basse du systeme (sous Pasdows, les polices du noyau) : la
+      zone de secours sert de bloc jetable }
+    JxOutOfMem := True;
+    If (JxScratch <> 0) And (Size <= 1048576 - JX_CHHDR) Then
+    Begin
+      JxZero(JxScratch + JX_CHHDR, Size);
+      JxRawAlloc := JxScratch + JX_CHHDR;
+    End;
     Exit;
   End;
   PJxL(B)^ := Size;
@@ -242,7 +260,7 @@ End;
 
 Procedure JxRawFree(P : LongInt);
 Begin
-  If P <> 0 Then JxFreeRun(P - JX_CHHDR);
+  If (P <> 0) And (P <> JxScratch + JX_CHHDR) Then JxFreeRun(P - JX_CHHDR);
 End;
 
 Procedure JxRoot(A, C, T : LongInt);
@@ -264,6 +282,8 @@ Begin
   JxAllocBytes := 0; JxGcLimit := 4194304; JxLiveBytes := 0; JxGcCount := 0;
   If JxChTab = 0 Then JxChTab := JxMemAlloc(65536 * 4)
   Else JxZero(JxChTab, 65536 * 4);
+  { zone de secours (1 Mo) avant le tas : elle sert si le tas est plein }
+  If JxScratch = 0 Then JxScratch := JxMemAlloc(1048576);
   { classes de tailles (multiples de 8) }
   S := 16; C := 0;
   While C < JX_NCLS Do
@@ -293,20 +313,28 @@ Begin
   Begin
     JxFreeHd[K] := 0; JxCurCh[K] := 0;
   End;
+  JxSysFull := False;
   If Keep > 0 Then
   Begin
-    JxNReg := Keep;
+    { les premieres regions (8 Mo) sont gardees ; celles d'une page
+      gourmande sont rendues au systeme }
+    S := 0; C := 0;
     For K := 0 To Keep - 1 Do
-    Begin
-      JxZero(JxRegB[K], JxRegN[K] * JX_CH);
-      JxHeapTotal := JxHeapTotal + JxRegN[K] * JX_CH;
-    End;
+      If (C = 0) Or (S + JxRegN[K] <= JX_KEEPCH) Then
+      Begin
+        JxZero(JxRegB[K], JxRegN[K] * JX_CH);
+        JxRegB[C] := JxRegB[K]; JxRegN[C] := JxRegN[K]; JxRegO[C] := JxRegO[K];
+        S := S + JxRegN[K];
+        JxHeapTotal := JxHeapTotal + JxRegN[K] * JX_CH;
+        Inc(C);
+      End
+      Else JxMemFree(JxRegO[K]);
+    JxNReg := C;
   End
-  Else JxNewRegion(JX_REGCH);
+  Else JxNewRegion(JX_REGCH0);
   JxMkCap := 16384;
   JxMkStk := JxRawAlloc(JxMkCap * 4);
   JxMkN := 0;
-  If JxScratch = 0 Then JxScratch := JxMemAlloc(1048576);
 End;
 
 { adresse quelconque -> debut de sa cellule vivante (0 : aucune) }
@@ -341,7 +369,8 @@ Begin
   If JxMkN >= JxMkCap Then
   Begin
     Nw := JxRawAlloc(JxMkCap * 8);
-    If Nw = 0 Then Exit;          { la cellule restera non parcourue : rare }
+    { la cellule restera non parcourue : rare }
+    If (Nw = 0) Or (Nw = JxScratch + JX_CHHDR) Then Exit;
     JxCopy(JxMkStk, Nw, JxMkCap * 4);
     JxRawFree(JxMkStk);
     JxMkStk := Nw; JxMkCap := JxMkCap * 2;
@@ -604,7 +633,9 @@ Begin
       End;
     End;
     If P <> 0 Then Break;
-    If JxNoGc = 0 Then JxCollect Else Break;
+    { tas deja plein : pas de ramasse-miettes a chaque allocation, le
+      script s'arrete a son prochain saut arriere }
+    If (JxNoGc = 0) And Not JxOutOfMem Then JxCollect Else Break;
   End;
   If P = 0 Then
   Begin

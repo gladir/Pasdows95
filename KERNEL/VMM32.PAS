@@ -395,12 +395,20 @@ Begin
   SerialOk := Port[Com1 + 5] <> $FF;
 End;
 
+{ Un port qui ne se vide plus (VirtualBox : COM1 relie a un tube que
+  personne ne lit) faisait attendre chaque caractere du journal, noyau
+  bloque : apres une attente vaine, le journal est abandonne. }
 Procedure SerialPut(C : Char);
 Var N : LongInt;
 Begin
   If Not SerialOk Then Exit;
   N := 0;
   While ((Port[Com1 + 5] And $20) = 0) And (N < 100000) Do Inc(N);
+  If N >= 100000 Then
+  Begin
+    SerialOk := False;
+    Exit;
+  End;
   Port[Com1] := Ord(C);
 End;
 
@@ -486,17 +494,28 @@ End;
 Function HeapCheck(Tag : String) : Boolean; Forward;
 
 { Bloc de Size octets (mis a zero) ; 0 si memoire insuffisante }
+Var
+  KAllocFails : LongInt;           { refus de KAlloc (journal limite) }
+
+{ Un programme qui redemande sans fin de la memoire refusee (moteur
+  JavaScript du navigateur sur une machine de 64 Mo) ecrivait une ligne
+  de journal et verifiait tout le tas a chaque refus : des minutes dans
+  le noyau, ecran fige. Seuls les premiers refus sont detailles. }
 Function KAlloc(Size : LongInt) : LongInt;
 Var Need, A : LongInt;
 Begin
   If Size <= 0 Then Size := 1;
   Need := ((Size + 15) And Not 15) + 16;
   A := KAllocFrom(HeapRover, Need);
-  If A = 0 Then A := KAllocFrom(HeapStart, Need);
+  If (A = 0) And (HeapRover <> HeapStart) Then
+    A := KAllocFrom(HeapStart, Need);
   If A = 0 Then
   Begin
-    KLog('KAlloc: memoire epuisee (' + IntStr(Size) + ')');
-    HeapCheck('KAlloc');
+    Inc(KAllocFails);
+    If (KAllocFails <= 8) Or (KAllocFails Mod 1000 = 0) Then
+      KLog('KAlloc: memoire epuisee (' + IntStr(Size) + ', refus ' +
+           IntStr(KAllocFails) + ')');
+    If KAllocFails <= 8 Then HeapCheck('KAlloc');
   End
   Else FillMem(A, Need - 16, 0);
   KAlloc := A;
@@ -28462,6 +28481,9 @@ Function VirtualAlloc(Addr, Size, Typ, Prot : LongInt) : LongInt;
 Var I, O, A : LongInt;
 Begin
   VirtualAlloc := 0;
+  { appel qui peut parcourir tout le tas : la tranche ecoulee, le
+    programme cede d'abord le processeur }
+  AppYield;
   { pages d'une vue de mappage (SEC_RESERVE, engagees par MEM_COMMIT) :
     deja presentes }
   If (Addr <> 0) And InView(Addr) Then
