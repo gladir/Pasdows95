@@ -1,0 +1,68 @@
+Jx : moteur JavaScript (ECMAScript 2025) du navigateur Web de Pasdows 95
+=========================================================================
+
+Ecrit en Turbo Pascal (mode TP de Free Pascal, compilable par WPC), sans
+programmation objet, sans unite ni fichier d'inclusion : les morceaux
+e*.pas sont mis bout a bout (BUILD.sh) pour former un seul programme.
+
+Organisation
+------------
+  e0_pre      en-tete du programme, utilitaires de base
+  e1a_heap    tas a ramasse-miettes (marquage-balayage, racines declarees,
+              balayage prudent de la pile machine), regions de 8 Mo
+  e1_core     chaines UTF-16, atomes, valeurs (TJx : N, K, P), grands
+              nombres decimaux pour la conversion des nombres
+  e1b_num     conversion nombre <-> chaine exacte (plus court aller-retour)
+  e1c_uni     tables Unicode 17 (proprietes, casse, identificateurs)
+  e3_obj      modele objet (proprietes, tableaux denses, descripteurs)
+  e3b_conv    conversions abstraites (ToPrimitive, ToNumber, egalites...)
+  e4_lex      analyse lexicale
+  e5_parse    analyse syntaxique (expressions) avec erreurs precoces
+  e5b_stmt    instructions, fonctions, classes, modules (import/export)
+  e6_scope    portees : liaisons en registres ou en environnements
+  e6b..e6d    generation du code (pile, octets de 32 bits), fonctions
+  e7_rt       trames, appels, fonctions natives, environnements
+  e7b_ops     operateurs, iterateurs, classes
+  e7c_vm      la machine virtuelle (boucle principale)
+  e7d_gen     generateurs, Promise et file des travaux, async/await
+  e7e_exec    compilation et execution des scripts, eval
+  e7f_exotic  objets exotiques (String, arguments, Proxy, tableaux types,
+              espaces de noms de modules, objets de l'hote)
+  e8*         objets predefinis : Object, Function, Error, Symbol, Array,
+              String, Number, Math, Promise, Map, Set, WeakMap, WeakRef,
+              FinalizationRegistry, Proxy, Reflect, JSON
+  e9b, e9c    expressions regulieres (compilateur + machine a retour
+              arriere, drapeaux dgimsuvy, \p{...}, groupes nommes)
+  e9d         Date ; e9e BigInt ; e9f ArrayBuffer, tableaux types, DataView
+  e9g         modules (chargement, liaison, evaluation, await de premier
+              niveau, import(), import.meta)
+  e9h         methodes des ensembles, assistants d'iterateurs
+  e9i         prelude en JavaScript (Array.fromAsync)
+  zmain       hote de test Linux (print, $262, modules sur disque)
+  zmain_w     le meme hote pour WPC -CW32
+
+Dans le navigateur
+------------------
+  APPS/BROWSER.PAS contient le moteur (insere par SPLICE.py entre les
+  marqueurs { >>> JX moteur } et { <<< JX moteur }, avec JXHOST defini)
+  et la liaison avec le navigateur (prefixe Bw) : chaque noeud du
+  document a son objet JavaScript (TNode.Js), dont les prototypes Node,
+  Element, HTMLElement, HTMLInputElement... portent des accesseurs et
+  methodes natifs ; le reste des API Web (evenements, classList,
+  dataset, style, URL, location, history, console, stockage, minuteurs,
+  XMLHttpRequest, fetch...) est ecrit en JavaScript dans bw_prelude.js,
+  insere lui aussi par SPLICE.py. Apres toute modification du moteur ou
+  du prelude : python3 TOOLS/JX/SPLICE.py.
+
+Banc d'essai
+------------
+  FPC=ppc386 W=/tmp/jx bash BUILD.sh        (jx ; -w : jx.exe par WPC)
+  /tmp/jx/jx fichier.js
+  T262=/chemin/test262 JXEXE=/tmp/jx/jx python3 run262x.py test/built-ins
+
+Essais de non-regression : TESTS/suite.js (auto-essai de tout le moteur)
+et TESTS/probe.js (46 expressions) ; jx.exe (WPC, dans Pasdows 95, avec
+-o fichier pour la sortie) doit donner exactement la meme sortie que jx.
+
+Mesure test262 (novembre 2026, sans Intl, ni propositions non finies) :
+97,5 % des tests du langage et des objets predefinis (39 483 sur 40 482).
