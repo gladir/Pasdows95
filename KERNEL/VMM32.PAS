@@ -8467,6 +8467,7 @@ Const
   icAppWiz   = 56; icRdp      = 57; icFtp      = 58; icSsh      = 59;
   icPasDev   = 60; icPasDbg   = 61; icGit      = 62; icSvn      = 63;
   icWebDev   = 64; icVirt     = 65; icWord     = 66; icSheet    = 67;
+  icNc       = 68;
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10037,6 +10038,21 @@ Begin
       QR(12, 5, 12, 26, cGray); QR(20, 5, 20, 26, cGray);
       QR(14, 17, 16, 26, cGreen); QR(17, 12, 19, 26, cGreen);
       QR(22, 20, 24, 26, cGreen); QR(25, 9, 27, 26, cGreen);
+    End;
+    icNc :
+    Begin
+      { North Commander : deux panneaux bleus (lignes, curseur sarcelle)
+        et la barre des touches de fonction }
+      IFrame(1, 4, 30, 27, cNavy);
+      QR(15, 5, 16, 22, cAqua);
+      QR(4, 7, 12, 7, cAqua); QR(4, 10, 10, 10, cWhite);
+      QR(3, 12, 14, 14, cTeal); QR(4, 13, 11, 13, cBlack);
+      QR(4, 16, 12, 16, cAqua); QR(4, 19, 9, 19, cYellow);
+      QR(18, 7, 27, 7, cAqua); QR(18, 10, 25, 10, cAqua);
+      QR(18, 13, 26, 13, cWhite); QR(18, 16, 24, 16, cAqua);
+      QR(2, 23, 29, 26, cBlack);
+      QR(3, 24, 6, 25, cTeal); QR(9, 24, 12, 25, cTeal);
+      QR(15, 24, 18, 25, cTeal); QR(21, 24, 24, 25, cTeal);
     End;
     icVirt :
     Begin
@@ -14180,6 +14196,7 @@ Const
   cmMstsc = 86; cmFtp = 93; cmSsh = 94; cmPasDev = 95; cmPasDbg = 96;
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
   cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
+  cmNorth = 806;
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -14611,7 +14628,7 @@ Begin
     (Nm = 'FTPCLI.EXE') Or (Nm = 'SSHCLI.EXE') Or (Nm = 'PASDEV.EXE') Or
     (Nm = 'PASDBG.EXE') Or (Nm = 'WPC.EXE') Or (Nm = 'GITCLI.EXE') Or
     (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE') Or
-    (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE');
+    (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE') Or (Nm = 'NC.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
 End;
@@ -15214,7 +15231,7 @@ Begin
     mnStart : MenuCount := 9;
     mnFind : MenuCount := 2;
     mnTools : MenuCount := 6 + KnownCount('S');
-    mnPrograms : MenuCount := 8 + ExeCnt;
+    mnPrograms : MenuCount := 9 + ExeCnt;
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
@@ -15355,24 +15372,31 @@ Begin
       End
       Else If I = 5 Then
       Begin
+        { gestionnaire de fichiers a deux panneaux (port de North
+          Commander d'OS2-0) }
+        T := 'North Commander';
+        Cmd := cmNorth; Icon := icNc;
+      End
+      Else If I = 6 Then
+      Begin
         { machines virtuelles (port de Virtualisation d'OS2-0) }
         T := 'Virtualisation';
         Cmd := cmVirtual; Icon := icVirt;
       End
-      Else If I = 6 Then
+      Else If I = 7 Then
       Begin
         { traitement de texte (port de WorDium d'OS2-0) }
         T := 'WorDium';
         Cmd := cmWordium; Icon := icWord;
       End
-      Else If I = 7 Then
+      Else If I = 8 Then
       Begin
         T := '-';
       End
       Else
       Begin
-        T := BaseName(ExePaths^[I - 8]);
-        Cmd := cmExeBase + I - 8; Icon := ExeIcon(T);
+        T := BaseName(ExePaths^[I - 9]);
+        Cmd := cmExeBase + I - 9; Icon := ExeIcon(T);
       End;
     { Programmes, Developer Kit : l'EDI Pascal (WPC), le debogueur,
       l'editeur de pages Web et les clients GitHub et SVN (aussi dans
@@ -17010,6 +17034,7 @@ Begin
   Else If Nm = 'VIRTUAL.EXE' Then ExeIcon := icVirt
   Else If Nm = 'WORDIUM.EXE' Then ExeIcon := icWord
   Else If Nm = 'EXCELSIO.EXE' Then ExeIcon := icSheet
+  Else If Nm = 'NC.EXE' Then ExeIcon := icNc
   Else If Nm = 'APPWIZ.EXE' Then ExeIcon := icAppWiz
   Else If Nm = 'MP3PLAY.EXE' Then ExeIcon := icSound
   Else If Nm = 'CDPLAYER.EXE' Then ExeIcon := icCdPlayer
@@ -23204,6 +23229,7 @@ Begin
     cmVirtual : RunSys('VIRTUAL.EXE', '', 'Virtualisation');
     cmWordium : RunSys('WORDIUM.EXE', '', 'WorDium');
     cmExcel : RunSys('EXCELSIO.EXE', '', 'Excelsior');
+    cmNorth : RunSys('NC.EXE', '', 'North Commander');
     cmNetDisc :
       If CtxNetDrv <> #0 Then
       Begin

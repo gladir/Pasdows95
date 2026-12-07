@@ -11,6 +11,7 @@
 Program WorDium;
 
 {$R-,S-}
+{$IFDEF WPC}{$APPTYPE GUI}{$ENDIF}
 
 { Compilation : WPC -CW32 APPS\WORDIUM.PAS WORDIUM.EXE
 
@@ -17425,7 +17426,25 @@ Begin
                      NeedsRedraw := True;
                     End;
   ACT_FILE_PRINT  : PrintDocument;
-  ACT_FILE_EXIT   : AppShouldExit := True;
+  ACT_FILE_EXIT   : Begin
+                     { comme Windows : document modifie -> Enregistrer
+                       les modifications ? Oui (enregistrer, puis quitter
+                       si c'est fait), Non (quitter), Annuler (rester) }
+                     If Doc^.Modified Then Begin
+                      FNameTmp := Doc^.FileName;
+                      If FNameTmp = '' Then FNameTmp := 'Document1';
+                      LF := OsBox('WorDium', 'Enregistrer les modifications de ' + FNameTmp + ' ?',
+                                  5 Or MB_QUERY);              { MB_YESNOCANCEL }
+                      Repeat GetMouseStateLI(MsX, MsY, MsBtn); Until (MsBtn And MB_LEFT) = 0;
+                      NeedsRedraw := True;
+                      If LF = 6 Then Begin
+                       ExecAction(ACT_FILE_SAVE);
+                       If Doc^.Modified Then Exit;
+                      End
+                      Else If LF <> 7 Then Exit;
+                     End;
+                     AppShouldExit := True;
+                    End;
 
   ACT_EDIT_UNDO   : DoUndo;
   ACT_EDIT_REDO   : DoRedo;
