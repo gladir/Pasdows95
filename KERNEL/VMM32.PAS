@@ -8466,7 +8466,7 @@ Const
   icMsInfo   = 52; icTaskSch  = 53; icNetDrv   = 54; icFonts    = 55;
   icAppWiz   = 56; icRdp      = 57; icFtp      = 58; icSsh      = 59;
   icPasDev   = 60; icPasDbg   = 61; icGit      = 62; icSvn      = 63;
-  icWebDev   = 64; icVirt     = 65;
+  icWebDev   = 64; icVirt     = 65; icWord     = 66; icSheet    = 67;
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10014,6 +10014,29 @@ Begin
       QD(19, 20, 6, cRed); QC(19, 20, 6, cMaroon);
       QD(19, 12, 3, cBlack);
       QR(19, 14, 19, 26, cBlack);
+    End;
+    icWord :
+    Begin
+      { WorDium : page de texte (titre, lignes, paragraphe) et crayon }
+      IFrame(5, 2, 24, 29, cWhite);
+      QR(8, 5, 18, 6, cNavy);
+      QR(8, 9, 21, 9, cBlack); QR(8, 12, 21, 12, cBlack);
+      QR(8, 15, 17, 15, cBlack); QR(8, 19, 21, 19, cBlack);
+      QR(8, 22, 14, 22, cBlack);
+      QL(29, 13, 19, 25, cYellow); QL(30, 14, 20, 26, cYellow);
+      QL(28, 12, 30, 14, cRed); QL(19, 25, 18, 28, cBlack);
+      QL(20, 26, 18, 28, cBlack);
+    End;
+    icSheet :
+    Begin
+      { Excelsior : feuille quadrillee (en-tetes gris) et histogramme }
+      IFrame(2, 4, 29, 27, cWhite);
+      QR(3, 5, 28, 7, cSilver); QR(3, 5, 6, 26, cSilver);
+      QR(3, 11, 28, 11, cGray); QR(3, 15, 28, 15, cGray);
+      QR(3, 19, 28, 19, cGray); QR(3, 23, 28, 23, cGray);
+      QR(12, 5, 12, 26, cGray); QR(20, 5, 20, 26, cGray);
+      QR(14, 17, 16, 26, cGreen); QR(17, 12, 19, 26, cGreen);
+      QR(22, 20, 24, 26, cGreen); QR(25, 9, 27, 26, cGreen);
     End;
     icVirt :
     Begin
@@ -13471,19 +13494,24 @@ Begin
 End;
 
 { Caractere d'une touche (selon Majuscules et Verr. maj.) ; 0 si aucun }
-Function ScanToChar(Sc : LongInt) : LongInt;
-Var C : Char; Sh : Boolean;
+{ caractere de la touche Sc, Maj (Sh) et Verr. Maj (Caps) donnes }
+Function ScanToCharSt(Sc : LongInt; Sh, Caps : Boolean) : LongInt;
+Var C : Char;
 Begin
-  ScanToChar := 0;
+  ScanToCharSt := 0;
   If (Sc > $39) Or (Sc = 0) Then Exit;
-  Sh := (KeyState[$10] And $80) <> 0;
   If Sh Then C := KeyHi[Sc + 1] Else C := KeyLo[Sc + 1];
-  If ((KeyState[$14] And 1) <> 0) And (UpCase(C) >= 'A') And
-     (UpCase(C) <= 'Z') Then
+  If Caps And (UpCase(C) >= 'A') And (UpCase(C) <= 'Z') Then
   Begin
     If Sh Then C := KeyLo[Sc + 1] Else C := KeyHi[Sc + 1];
   End;
-  If C <> #1 Then ScanToChar := Ord(C);
+  If C <> #1 Then ScanToCharSt := Ord(C);
+End;
+
+Function ScanToChar(Sc : LongInt) : LongInt;
+Begin
+  ScanToChar := ScanToCharSt(Sc, (KeyState[$10] And $80) <> 0,
+                             (KeyState[$14] And 1) <> 0);
 End;
 
 { ------------------------------------------------------------------ }
@@ -13826,6 +13854,14 @@ Begin
   If Ext Then Lp := Lp Or $01000000;
   If Alt Then Lp := Lp Or $20000000;
   If Up Then Lp := Lp Or LongInt($C0000000);
+  { etat de Maj (bit 25), Ctrl (26) et Verr. Maj (27) au moment de la
+    frappe, bit 28 : etat present (bits reserves de Windows) ; un
+    programme qui lit ses messages en retard garde ses majuscules
+    (TranslateMessage) }
+  Lp := Lp Or $10000000;
+  If (KeyState[$10] And $80) <> 0 Then Lp := Lp Or $02000000;
+  If (KeyState[$11] And $80) <> 0 Then Lp := Lp Or $04000000;
+  If (KeyState[$14] And 1) <> 0 Then Lp := Lp Or $08000000;
   Ch := 0;
   If Not Up Then Ch := ScanToChar(Sc);
   KeyScan := Sc; KeyExt := Ext;
@@ -14143,7 +14179,7 @@ Const
   cmMapDrv = 82; cmDiscDrv = 83; cmControl = 84; cmNetDisc = 85;
   cmMstsc = 86; cmFtp = 93; cmSsh = 94; cmPasDev = 95; cmPasDbg = 96;
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
-  cmWebDev = 802; cmVirtual = 803;
+  cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -14574,7 +14610,8 @@ Begin
     (Nm = 'MSTASK.EXE') Or (Nm = 'CONTROL.EXE') Or (Nm = 'MSTSC.EXE') Or
     (Nm = 'FTPCLI.EXE') Or (Nm = 'SSHCLI.EXE') Or (Nm = 'PASDEV.EXE') Or
     (Nm = 'PASDBG.EXE') Or (Nm = 'WPC.EXE') Or (Nm = 'GITCLI.EXE') Or
-    (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE');
+    (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE') Or
+    (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
 End;
@@ -15177,7 +15214,7 @@ Begin
     mnStart : MenuCount := 9;
     mnFind : MenuCount := 2;
     mnTools : MenuCount := 6 + KnownCount('S');
-    mnPrograms : MenuCount := 6 + ExeCnt;
+    mnPrograms : MenuCount := 8 + ExeCnt;
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
@@ -15300,30 +15337,42 @@ Begin
       End
       Else If I = 2 Then
       Begin
+        { tableur (port d'Excelsior d'OS2-0) }
+        T := 'Excelsior';
+        Cmd := cmExcel; Icon := icSheet;
+      End
+      Else If I = 3 Then
+      Begin
         T := L('Explorateur Pasdows', 'Pasdows Explorer',
                'Pasdows-Explorer', 'Esplora risorse Pasdows',
                'Explorador de Pasdows');
         Cmd := cmExplorer; Icon := icExplorer;
       End
-      Else If I = 3 Then
+      Else If I = 4 Then
       Begin
         T := PromptName;
         Cmd := cmPrompt; Icon := icDos;
       End
-      Else If I = 4 Then
+      Else If I = 5 Then
       Begin
         { machines virtuelles (port de Virtualisation d'OS2-0) }
         T := 'Virtualisation';
         Cmd := cmVirtual; Icon := icVirt;
       End
-      Else If I = 5 Then
+      Else If I = 6 Then
+      Begin
+        { traitement de texte (port de WorDium d'OS2-0) }
+        T := 'WorDium';
+        Cmd := cmWordium; Icon := icWord;
+      End
+      Else If I = 7 Then
       Begin
         T := '-';
       End
       Else
       Begin
-        T := BaseName(ExePaths^[I - 6]);
-        Cmd := cmExeBase + I - 6; Icon := ExeIcon(T);
+        T := BaseName(ExePaths^[I - 8]);
+        Cmd := cmExeBase + I - 8; Icon := ExeIcon(T);
       End;
     { Programmes, Developer Kit : l'EDI Pascal (WPC), le debogueur,
       l'editeur de pages Web et les clients GitHub et SVN (aussi dans
@@ -16959,6 +17008,8 @@ Begin
   Else If Nm = 'PASDBG.EXE' Then ExeIcon := icPasDbg
   Else If Nm = 'WEBDEV.EXE' Then ExeIcon := icWebDev
   Else If Nm = 'VIRTUAL.EXE' Then ExeIcon := icVirt
+  Else If Nm = 'WORDIUM.EXE' Then ExeIcon := icWord
+  Else If Nm = 'EXCELSIO.EXE' Then ExeIcon := icSheet
   Else If Nm = 'APPWIZ.EXE' Then ExeIcon := icAppWiz
   Else If Nm = 'MP3PLAY.EXE' Then ExeIcon := icSound
   Else If Nm = 'CDPLAYER.EXE' Then ExeIcon := icCdPlayer
@@ -23151,6 +23202,8 @@ Begin
     cmPasDbg : RunSys('PASDBG.EXE', '', 'Pasdows Debugger');
     cmWebDev : RunSys('WEBDEV.EXE', '', 'Web Developer');
     cmVirtual : RunSys('VIRTUAL.EXE', '', 'Virtualisation');
+    cmWordium : RunSys('WORDIUM.EXE', '', 'WorDium');
+    cmExcel : RunSys('EXCELSIO.EXE', '', 'Excelsior');
     cmNetDisc :
       If CtxNetDrv <> #0 Then
       Begin
@@ -33629,18 +33682,24 @@ Begin
 End;
 
 Function TranslateMessage(P : LongInt) : LongInt;
-Var M, Sc, Ch : LongInt;
+Var M, Sc, Ch, Lp : LongInt; Ctl : Boolean;
 Begin
   TranslateMessage := 0;
   M := MemL[0:P + 4];
   If (M <> WM_KEYDOWN) And (M <> WM_SYSKEYDOWN) Then Exit;
-  Sc := (MemL[0:P + 12] Shr 16) And $FF;
-  If (MemL[0:P + 12] And $01000000) <> 0 Then
+  Lp := MemL[0:P + 12];
+  Sc := (Lp Shr 16) And $FF;
+  { Maj, Ctrl, Verr. Maj : etat au moment de la frappe (KeyEvent) }
+  If (Lp And $10000000) <> 0 Then Ctl := (Lp And $04000000) <> 0
+  Else Ctl := (KeyState[$11] And $80) <> 0;
+  If (Lp And $01000000) <> 0 Then
   Begin
     If MemL[0:P + 8] = $0D Then Ch := 13 Else Exit;
   End
+  Else If (Lp And $10000000) <> 0 Then
+    Ch := ScanToCharSt(Sc, (Lp And $02000000) <> 0, (Lp And $08000000) <> 0)
   Else Ch := ScanToChar(Sc);
-  If (KeyState[$11] And $80) <> 0 Then
+  If Ctl Then
   Begin
     If (Ch >= 97) And (Ch <= 122) Then Ch := Ch - 96
     Else If (Ch >= 65) And (Ch <= 90) Then Ch := Ch - 64;
