@@ -3537,6 +3537,37 @@ End;
 { On fusionne les deux jetons quand la lettre est seule et collee au ^, }
 { et que le ^ n est ni un dereferencement (apres IDENT, ')', ']', '^') }
 { ni un type pointeur (apres ':', ou apres '=' / OF et suivi de ';' ')'). }
+{ ---- commutateurs $I+/- et $R+/- et compactage du pool ----
+  La position d un commutateur est l indice du jeton qui le suit (au
+  moment de la lecture). Les passes qui compactent le pool (fusion de
+  'a' + 'b', de ^M, retrait de System.) deplacent les jetons vers le
+  bas : sans recaler ces positions, les zones $I- glissaient vers la
+  fin du source, d autant plus que le programme est long (WorDium : un
+  Reset protege par $I- faisait une erreur d execution). SwRemap(I,
+  J) au debut de chaque tour : le jeton d origine I va en J, les
+  commutateurs notes devant lui le suivent. }
+Var
+  SwRemIo, SwRemR : Integer;
+
+Procedure SwRemapStart;
+Begin
+  SwRemIo := 0; SwRemR := 0;
+End;
+
+Procedure SwRemap(I, J : Integer);
+Begin
+  While (SwRemIo < IoSwitchCnt) And (IoSwitchPos^[SwRemIo] <= I) Do
+  Begin
+    IoSwitchPos^[SwRemIo] := J;
+    Inc(SwRemIo);
+  End;
+  While (SwRemR < RangeSwitchCnt) And (RangeSwitchPos^[SwRemR] <= I) Do
+  Begin
+    RangeSwitchPos^[SwRemR] := J;
+    Inc(SwRemR);
+  End;
+End;
+
 Procedure TokenPoolMergeCaretChars;
 Var
   I, J : Integer;
@@ -3545,8 +3576,10 @@ Var
 Begin
   I := 0;
   J := 0;
+  SwRemapStart;
   While I < TokenCount Do
   Begin
+    SwRemap(I, J);
     If (TokenPool^[I]^.Kind = TK_OP) And (TokenPool^[I]^.Val = '^') And
        (I + 1 < TokenCount) And (TokenPool^[I + 1]^.Kind = TK_IDENT) And
        (Length(TokenPool^[I + 1]^.Val) = 1) And
@@ -3588,6 +3621,7 @@ Begin
     Inc(J);
     Inc(I);
   End;
+  SwRemap(MaxLongInt, J);
   TokenCount := J;
 End;
 
@@ -3644,8 +3678,10 @@ Var
 Begin
   I := 0;
   J := 0;
+  SwRemapStart;
   While I < TokenCount Do
   Begin
+    SwRemap(I, J);
     If FoldLit(TokenPool^[I]^) And (J >= 2) And
        (TokenPool^[J - 1]^.Kind = TK_OP) And (TokenPool^[J - 1]^.Val = '+') And
        FoldLit(TokenPool^[J - 2]^) And FoldPrevOk(J - 3) And
@@ -3673,6 +3709,7 @@ Begin
     Inc(J);
     Inc(I);
   End;
+  SwRemap(MaxLongInt, J);
   TokenCount := J;
 End;
 
@@ -3686,8 +3723,10 @@ Var
 Begin
   I := 0;
   J := 0;
+  SwRemapStart;
   While I < TokenCount Do
   Begin
+    SwRemap(I, J);
     If (TokenPool^[I]^.Kind = TK_IDENT) And (I + 2 < TokenCount) And
        (TokenPool^[I + 1]^.Kind = TK_PUNCT) And (TokIsP(I + 1, '.')) And
        ((TokenPool^[I + 2]^.Kind = TK_IDENT) Or (TokenPool^[I + 2]^.Kind = TK_KEYWORD)) And
@@ -3705,6 +3744,7 @@ Begin
     Inc(J);
     Inc(I);
   End;
+  SwRemap(MaxLongInt, J);
   TokenCount := J;
 End;
 
