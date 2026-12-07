@@ -47790,7 +47790,10 @@ Begin
   BwPreAdd('  const segs = p.split("/");', True);
   BwPreAdd('  for (let i = 0; i < segs.length; i++) {', True);
   BwPreAdd('    const s = segs[i];', True);
-  BwPreAdd('    if (s === "..") { if (out.length > 1) out.pop(); if (i === segs.length - 1) out.push(""); }', True);
+  BwPreAdd('    if (s === "..") {', True);
+  BwPreAdd('      if (out.length > 1 && !(out.length === 2 && /^[A-Za-z]:$/.test(out[1]))) out.pop();', True);
+  BwPreAdd('      if (i === segs.length - 1) out.push("");', True);
+  BwPreAdd('    }', True);
   BwPreAdd('    else if (s === ".") { if (i === segs.length - 1) out.push(""); }', True);
   BwPreAdd('    else out.push(s);', True);
   BwPreAdd('  }', True);
@@ -47816,6 +47819,7 @@ Begin
   BwPreAdd('    }', True);
   BwPreAdd('    rest = rest.replace(/\\/g, "/");', True);
   BwPreAdd('    if (base && base._protocol === u._protocol && !rest.startsWith("/")) return relative(u, rest, base);', True);
+  BwPreAdd('    if (u._protocol === "file:") return fileURL(u, rest);', True);
   BwPreAdd('    rest = rest.replace(/^\/*/, "");', True);
   BwPreAdd('    return authority(u, rest);', True);
   BwPreAdd('  }', True);
@@ -47826,15 +47830,36 @@ Begin
   BwPreAdd('    throw new TypeError("Failed to construct ''URL'': Invalid URL");', True);
   BwPreAdd('  }', True);
   BwPreAdd('  s = s.replace(/\\/g, "/");', True);
+  BwPreAdd('  if (u._protocol === "file:" && s.startsWith("//")) return fileURL(u, s);', True);
   BwPreAdd('  if (s.startsWith("//")) return authority(u, s.slice(2));', True);
   BwPreAdd('  return relative(u, s, base);', True);
+  BwPreAdd('}', True);
+  BwPreAdd('const DRIVE = /^[A-Za-z][:|](?:[\/?#]|$)/;', True);
+  BwPreAdd('function fileURL(u, rest) {', True);
+  BwPreAdd('  let n = 0;', True);
+  BwPreAdd('  while (rest[n] === "/") n++;', True);
+  BwPreAdd('  if (n === 2 && !DRIVE.test(rest.slice(2))) {', True);
+  BwPreAdd('    authority(u, rest.slice(2));', True);
+  BwPreAdd('    if (u._host === "localhost") u._host = "";', True);
+  BwPreAdd('    return u;', True);
+  BwPreAdd('  }', True);
+  BwPreAdd('  rest = rest.slice(n);', True);
+  BwPreAdd('  const h = rest.indexOf("#"); if (h >= 0) { u._hash = rest.slice(h); rest = rest.slice(0, h); }', True);
+  BwPreAdd('  const q = rest.indexOf("?"); if (q >= 0) { u._query = rest.slice(q); rest = rest.slice(0, q); }', True);
+  BwPreAdd('  if (DRIVE.test(rest)) rest = rest[0] + ":" + rest.slice(2);', True);
+  BwPreAdd('  u._path = normPath(pctPath("/" + rest));', True);
+  BwPreAdd('  return u;', True);
   BwPreAdd('}', True);
   BwPreAdd('function relative(u, s, base) {', True);
   BwPreAdd('  u._user = base._user; u._pass = base._pass; u._host = base._host; u._port = base._port;', True);
   BwPreAdd('  const h = s.indexOf("#"); if (h >= 0) { u._hash = s.slice(h); s = s.slice(0, h); }', True);
   BwPreAdd('  const q = s.indexOf("?"); if (q >= 0) { u._query = s.slice(q); s = s.slice(0, q); }', True);
   BwPreAdd('  if (s === "") { u._path = base._path; if (q < 0) u._query = base._query; return u; }', True);
-  BwPreAdd('  if (s[0] === "/") u._path = normPath(pctPath(s));', True);
+  BwPreAdd('  if (s[0] === "/") {', True);
+  BwPreAdd('    const d = /^\/[A-Za-z]:(?=\/|$)/.exec(base._path);', True);
+  BwPreAdd('    if (u._protocol === "file:" && d && !/^\/[A-Za-z][:|]/.test(s)) s = d[0] + s;', True);
+  BwPreAdd('    u._path = normPath(pctPath(s));', True);
+  BwPreAdd('  }', True);
   BwPreAdd('  else u._path = normPath(base._path.replace(/[^\/]*$/, "") + pctPath(s));', True);
   BwPreAdd('  return u;', True);
   BwPreAdd('}', True);
@@ -50995,7 +51020,7 @@ End;
 { --- formulaires --- }
 
 Procedure SubmitForm(K : LongInt);
-Var F, J, T : LongInt; Q, Nm, Act, Meth, U : String; N : PNode;
+Var F, J, T : LongInt; Q, Nm, Act, Meth, U : String; N : PNode; Ok : Boolean;
 Begin
   F := CtForm[K];
   If (F < 0) Or (F >= NForms) Then Exit;
@@ -51004,12 +51029,14 @@ Begin
   If JsHasHandler(N, 'submit') Then
   Begin
     SetJsPage;
-    If JsFire(N, 'submit') Then
-    Begin
-      JsAfterRun;
-      Exit;
-    End;
+    { JsFire est vrai si l'evenement n'est pas annule (dispatchEvent) ;
+      une navigation du script (location) l'emporte aussi sur l'envoi }
+    Ok := JsFire(N, 'submit');
+    If (JsNavUrl <> '') Or (JsHistCmd <> 0) Then Ok := False;
     JsAfterRun;
+    If Not Ok Then Exit;
+    { le script a pu changer la page : le formulaire doit encore y etre }
+    If (F >= NForms) Or (FmNode[F] <> N) Then Exit;
   End;
   Act := GetAttr(N, 'action');
   Meth := LowStr(GetAttr(N, 'method'));
@@ -51217,7 +51244,7 @@ End;
 Procedure DevPicked(N : PNode); Forward;
 
 Procedure ViewClick(X, Y : LongInt; Shift : Boolean);
-Var O : POp; U : String; Ctl : LongInt; Tgt : PNode;
+Var O : POp; U : String; Ctl, K : LongInt; Tgt, CtN : PNode; Ok : Boolean;
 Begin
   O := HitOp(X, Y);
   Ctl := -1; U := ''; Tgt := Nil;
@@ -51233,16 +51260,26 @@ Begin
     DevPicked(Tgt);
     Exit;
   End;
-  { evenement click des scripts ; preventDefault / return false annule }
+  { evenement click des scripts ; preventDefault / return false annule.
+    JsFire est vrai si l'evenement n'est PAS annule (comme dispatchEvent) :
+    lu a l'envers, il bloquait tous les liens. Une navigation lancee par
+    le gestionnaire (location.href = ...) l'emporte sur le lien. }
   If Tgt <> Nil Then
   Begin
     SetJsPage;
-    If JsFire(Tgt, 'click') Then
-    Begin
-      JsAfterRun;
-      Exit;
-    End;
+    CtN := Nil;
+    If (Ctl >= 0) And (Ctl < NCtls) Then CtN := CtNode[Ctl];
+    Ok := JsFire(Tgt, 'click');
+    If (JsNavUrl <> '') Or (JsHistCmd <> 0) Then Ok := False;
     JsAfterRun;
+    If Not Ok Then Exit;
+    { page changee par le script : le controle est retrouve par son noeud }
+    If CtN <> Nil Then
+    Begin
+      Ctl := -1;
+      For K := 0 To NCtls - 1 Do
+        If CtNode[K] = CtN Then Ctl := K;
+    End;
   End;
   DefaultClick(Ctl, U, Shift);
 End;
@@ -51252,7 +51289,8 @@ Procedure ClickElem(N : PNode);
 Var K : LongInt;
 Begin
   If N = Nil Then Exit;
-  If JsFire(N, 'click') Then Exit;
+  { vrai : evenement non annule, l'action par defaut suit }
+  If Not JsFire(N, 'click') Then Exit;
   K := N^.Aux - 1;
   If (K >= 0) And (K < NCtls) And (CtNode[K] = N) Then DefaultClick(K, '', False)
   Else If (N^.Tag = TAG_A) And HasAttr(N, 'href') Then DefaultClick(-1, ResolveUrl(BaseUrl, GetAttr(N, 'href')), False);

@@ -8466,7 +8466,7 @@ Const
   icMsInfo   = 52; icTaskSch  = 53; icNetDrv   = 54; icFonts    = 55;
   icAppWiz   = 56; icRdp      = 57; icFtp      = 58; icSsh      = 59;
   icPasDev   = 60; icPasDbg   = 61; icGit      = 62; icSvn      = 63;
-  icWebDev   = 64;
+  icWebDev   = 64; icVirt     = 65;
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10014,6 +10014,17 @@ Begin
       QD(19, 20, 6, cRed); QC(19, 20, 6, cMaroon);
       QD(19, 12, 3, cBlack);
       QR(19, 14, 19, 26, cBlack);
+    End;
+    icVirt :
+    Begin
+      { Virtualisation : ecran dont l'image montre un second ordinateur
+        (bureau sarcelle, petite unite centrale) }
+      IconMonitor(cTeal);
+      IFrame(10, 7, 21, 13, cSilver); QR(11, 8, 20, 12, cBlue);
+      QR(12, 9, 14, 10, cWhite);
+      IFrame(13, 14, 18, 16, cSilver);
+      QR(25, 18, 30, 29, cSilver); QB(25, 18, 30, 29, cBlack);
+      QR(26, 20, 29, 20, cBlack); QR(26, 27, 27, 27, cLime);
     End;
     icWebDev :
     Begin
@@ -12049,6 +12060,19 @@ Var
 
 Procedure KPaint(W : LongInt); Forward;
 Function KWndProc(W, Msg, WP, LP : LongInt) : LongInt; Forward;
+
+{ COMBOBOX a liste deroulante (CBS_DROPDOWN, CBS_DROPDOWNLIST) : comme
+  Windows, la hauteur donnee a la creation comprend la liste ; le
+  controle n'a qu'une ligne (l'element choisi et le bouton fleche) et un
+  clic (ou F4) ouvre la liste sous lui, en menu contextuel }
+Function CbDrop(W : LongInt) : Boolean;
+Begin
+  CbDrop := (Wnds^[W].IKind = ikComboBox) And
+            ((Wnds^[W].Style And 3) >= 2);
+End;
+
+Var CbMenuH : LongInt;                 { liste ouverte d'un COMBOBOX }
+
 Procedure KMouse(W, Msg, X, Y : LongInt); Forward;
 Procedure ConMouse(W, Msg, X, Y : LongInt); Forward;
 Procedure ConPropsMouse(W, Msg, X, Y : LongInt); Forward;
@@ -14119,7 +14143,7 @@ Const
   cmMapDrv = 82; cmDiscDrv = 83; cmControl = 84; cmNetDisc = 85;
   cmMstsc = 86; cmFtp = 93; cmSsh = 94; cmPasDev = 95; cmPasDbg = 96;
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
-  cmWebDev = 802;
+  cmWebDev = 802; cmVirtual = 803;
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -14550,7 +14574,7 @@ Begin
     (Nm = 'MSTASK.EXE') Or (Nm = 'CONTROL.EXE') Or (Nm = 'MSTSC.EXE') Or
     (Nm = 'FTPCLI.EXE') Or (Nm = 'SSHCLI.EXE') Or (Nm = 'PASDEV.EXE') Or
     (Nm = 'PASDBG.EXE') Or (Nm = 'WPC.EXE') Or (Nm = 'GITCLI.EXE') Or
-    (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE');
+    (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
 End;
@@ -15153,7 +15177,7 @@ Begin
     mnStart : MenuCount := 9;
     mnFind : MenuCount := 2;
     mnTools : MenuCount := 6 + KnownCount('S');
-    mnPrograms : MenuCount := 5 + ExeCnt;
+    mnPrograms : MenuCount := 6 + ExeCnt;
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
@@ -15288,12 +15312,18 @@ Begin
       End
       Else If I = 4 Then
       Begin
+        { machines virtuelles (port de Virtualisation d'OS2-0) }
+        T := 'Virtualisation';
+        Cmd := cmVirtual; Icon := icVirt;
+      End
+      Else If I = 5 Then
+      Begin
         T := '-';
       End
       Else
       Begin
-        T := BaseName(ExePaths^[I - 5]);
-        Cmd := cmExeBase + I - 5; Icon := ExeIcon(T);
+        T := BaseName(ExePaths^[I - 6]);
+        Cmd := cmExeBase + I - 6; Icon := ExeIcon(T);
       End;
     { Programmes, Developer Kit : l'EDI Pascal (WPC), le debogueur,
       l'editeur de pages Web et les clients GitHub et SVN (aussi dans
@@ -16928,6 +16958,7 @@ Begin
   Else If Nm = 'PASDEV.EXE' Then ExeIcon := icPasDev
   Else If Nm = 'PASDBG.EXE' Then ExeIcon := icPasDbg
   Else If Nm = 'WEBDEV.EXE' Then ExeIcon := icWebDev
+  Else If Nm = 'VIRTUAL.EXE' Then ExeIcon := icVirt
   Else If Nm = 'APPWIZ.EXE' Then ExeIcon := icAppWiz
   Else If Nm = 'MP3PLAY.EXE' Then ExeIcon := icSound
   Else If Nm = 'CDPLAYER.EXE' Then ExeIcon := icCdPlayer
@@ -23119,6 +23150,7 @@ Begin
     cmPasDev : RunSys('PASDEV.EXE', '', 'Pascal Developer');
     cmPasDbg : RunSys('PASDBG.EXE', '', 'Pasdows Debugger');
     cmWebDev : RunSys('WEBDEV.EXE', '', 'Web Developer');
+    cmVirtual : RunSys('VIRTUAL.EXE', '', 'Virtualisation');
     cmNetDisc :
       If CtxNetDrv <> #0 Then
       Begin
@@ -24495,7 +24527,7 @@ Begin
         If (VK >= $41) And (VK <= $5A) Then Ch := VK - $40;
       KWndProc(W, WM_CHAR, Ch, 0);
     End
-    Else If Wnds^[W].IKind In [ikEdit, ikListBox] Then
+    Else If (Wnds^[W].IKind In [ikEdit, ikListBox]) Or CbDrop(W) Then
       KWndProc(W, WM_KEYDOWN, VK, 0);
     Exit;
   End;
@@ -24694,6 +24726,29 @@ Const
 
 Procedure IconPaint(H, X, Y, CW, CH : LongInt; Gdi : Boolean); Forward;
 Procedure BtnOwnerDraw(W : LongInt); Forward;
+Procedure CbDropOpen(W : LongInt); Forward;
+
+Procedure CbDraw(W, X1, Y1, X2, Y2, Fg : LongInt);
+Var A, B, I, Ty, Cx : LongInt;
+Begin
+  Sunken(X1, Y1, X2, Y2, cWhite);
+  B := Y2 - Y1 - 3;
+  If B > 17 Then B := 17;
+  SbArrow(X2 - B - 1, Y1 + 2, X2 - 2, Y2 - 2, 1, Fg);
+  A := Wnds^[W].Extra;
+  I := Wnds^[W].K2;
+  If (A = 0) Or (I < 0) Or (I >= Wnds^[W].K1) Then Exit;
+  Ty := Y1 + (Wnds^[W].H - TxtCH) Div 2;
+  Cx := ClipX2;
+  If ClipX2 > X2 - B - 3 Then ClipX2 := X2 - B - 3;
+  If W = FocusWin Then
+  Begin
+    FBar(X1 + 3, Y1 + 3, X2 - B - 3, Y2 - 3, cNavy);
+    OutTxt(X1 + 5, Ty, PStr(MemL[0:A + I * 4]), cWhite);
+  End
+  Else OutTxt(X1 + 5, Ty, PStr(MemL[0:A + I * 4]), Fg);
+  ClipX2 := Cx;
+End;
 
 Procedure DrawCtl0(W : LongInt);
 Var S : TSurf; OX, OY, X1, Y1, X2, Y2, Typ, I, A, H : LongInt; Clip : TRect;
@@ -24815,6 +24870,8 @@ Begin
     ikListBox :
       LbDraw(W, X1, Y1, X2, Y2);
     ikComboBox :
+    If CbDrop(W) Then CbDraw(W, X1, Y1, X2, Y2, Fg)
+    Else
     Begin
       Sunken(X1, Y1, X2, Y2, cWhite);
       A := Wnds^[W].Extra;
@@ -25025,6 +25082,17 @@ Begin
   If (Wnds^[W].Parent >= 0) Then
     PostMsgW(Wnds^[W].Parent, WM_COMMAND, (Code Shl 16) Or
              (Wnds^[W].Id And $FFFF), HwndOf(W));
+End;
+
+{ element R - 1 choisi dans la liste d'un COMBOBOX (R = 0 : rien) }
+Procedure CbPick(W, R : LongInt);
+Begin
+  If (R > 0) And (R <= Wnds^[W].K1) And (R - 1 <> Wnds^[W].K2) Then
+  Begin
+    Wnds^[W].K2 := R - 1;
+    InvalAll(W, True);
+    Notify(W, 1);
+  End;
 End;
 
 { ------------------------------------------------------------------ }
@@ -25966,7 +26034,12 @@ Begin
   Case Msg Of
     WM_NCCREATE : KWndProc := 1;
     WM_CREATE :
-      If Wnds^[W].IKind In [ikListBox, ikComboBox] Then Wnds^[W].K2 := -1;
+      If Wnds^[W].IKind In [ikListBox, ikComboBox] Then
+      Begin
+        Wnds^[W].K2 := -1;
+        If CbDrop(W) And (Wnds^[W].H > TxtCH + 8) Then
+          Wnds^[W].H := TxtCH + 6;
+      End;
     WM_CLOSE :
       If Not IsChildW(W) Then
       Begin
@@ -26016,6 +26089,7 @@ Begin
         CaptureWin := W;
         InvalAll(W, True);
       End
+      Else If CbDrop(W) Then CbDropOpen(W)
       Else If Wnds^[W].IKind In [ikListBox, ikComboBox] Then
       Begin
         I := ((LP Shr 16) And $FFFF - 2) Div 16;
@@ -26042,7 +26116,25 @@ Begin
         Notify(W, BN_CLICKED);
       End;
     WM_LBUTTONDBLCLK :
-      If Wnds^[W].IKind In [ikListBox, ikComboBox] Then Notify(W, 2);
+      If CbDrop(W) Then CbDropOpen(W)
+      Else If Wnds^[W].IKind In [ikListBox, ikComboBox] Then Notify(W, 2);
+    WM_COMMAND : If CbDrop(W) Then CbPick(W, WP And $FFFF);
+    WM_KEYDOWN :
+      If CbDrop(W) Then
+      Begin
+        { fleches : element voisin ; F4, Alt+fleche : ouvrir la liste }
+        I := Wnds^[W].K2;
+        If (WP = $73) Or ((WP = $28) And ((KeyState[$12] And $80) <> 0)) Then
+          CbDropOpen(W)
+        Else If (WP = $28) And (I < Wnds^[W].K1 - 1) Then Inc(I)
+        Else If (WP = $26) And (I > 0) Then Dec(I);
+        If I <> Wnds^[W].K2 Then
+        Begin
+          Wnds^[W].K2 := I;
+          InvalAll(W, True);
+          Notify(W, 1);
+        End;
+      End;
     WM_CHAR :
       If Wnds^[W].IKind = ikEdit Then
       Begin
@@ -36017,6 +36109,35 @@ End;
 Function TrackPopupMenuEx(H, Flags, X, Y, Hw, Tpm : LongInt) : LongInt;
 Begin
   TrackPopupMenuEx := TrackPopupMenu(H, Flags, X, Y, 0, Hw, 0);
+End;
+
+{ liste d'un COMBOBOX deroulant : menu contextuel sous le controle,
+  l'element choisi coche ; le choix envoie CBN_SELCHANGE (1). Un clic
+  arrive dans le noyau (sans tache) : le menu ne l'attend pas et rend
+  le choix au controle par WM_COMMAND (element + 1, voir KWndProc). }
+Procedure CbDropOpen(W : LongInt);
+Var I, X, Y, R, A, F : LongInt;
+Begin
+  A := Wnds^[W].Extra;
+  If (A = 0) Or (Wnds^[W].K1 <= 0) Then Exit;
+  If CbMenuH <> 0 Then I := DestroyMenu(CbMenuH);
+  CbMenuH := MenuNew;
+  If CbMenuH = 0 Then Exit;
+  For I := 0 To Min(Wnds^[W].K1, 48) - 1 Do
+  Begin
+    If I = Wnds^[W].K2 Then F := MF_CHECKED Else F := 0;
+    R := MAdd(CbMenuH, F, I + 1, PStr(MemL[0:A + I * 4]));
+  End;
+  ClientScreenOrg(W, X, Y);
+  If CurT = 0 Then
+  Begin
+    R := TrackPopupMenu(CbMenuH, 0, X, Y + Wnds^[W].H, 0, HwndOf(W), 0);
+    Exit;
+  End;
+  R := TrackPopupMenu(CbMenuH, $100, X, Y + Wnds^[W].H, 0, 0, 0);
+  I := DestroyMenu(CbMenuH);
+  CbMenuH := 0;
+  CbPick(W, R);
 End;
 
 { Chaine UTF-16 d'un modele de menu (avance P apres le zero) }
@@ -92070,7 +92191,7 @@ BEGIN
   DragWin := -1; PressWin := -1; LastClickW := -1;
   MenuDepth := 0; DeskSel := -1; TaskbarW := -1; ZTaskW := -1;
   MenuOwnerW := -1; MBarW := -1; MBarOpen := -1; MBarTogW := -1;
-  MBarTog := -1; TrackOn := False;
+  MBarTog := -1; TrackOn := False; CbMenuH := 0;
   DeskColor := cTeal;
   InitClasses;
   InitGdi;

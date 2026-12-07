@@ -620,7 +620,11 @@ function normPath(p) {
   const segs = p.split("/");
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
-    if (s === "..") { if (out.length > 1) out.pop(); if (i === segs.length - 1) out.push(""); }
+    if (s === "..") {
+      // la lettre de lecteur d'un chemin file: (/C:/) reste
+      if (out.length > 1 && !(out.length === 2 && /^[A-Za-z]:$/.test(out[1]))) out.pop();
+      if (i === segs.length - 1) out.push("");
+    }
     else if (s === ".") { if (i === segs.length - 1) out.push(""); }
     else out.push(s);
   }
@@ -646,6 +650,7 @@ function parseURL(input, base) {
     }
     rest = rest.replace(/\\/g, "/");
     if (base && base._protocol === u._protocol && !rest.startsWith("/")) return relative(u, rest, base);
+    if (u._protocol === "file:") return fileURL(u, rest);
     rest = rest.replace(/^\/*/, "");
     return authority(u, rest);
   }
@@ -656,15 +661,39 @@ function parseURL(input, base) {
     throw new TypeError("Failed to construct 'URL': Invalid URL");
   }
   s = s.replace(/\\/g, "/");
+  if (u._protocol === "file:" && s.startsWith("//")) return fileURL(u, s);
   if (s.startsWith("//")) return authority(u, s.slice(2));
   return relative(u, s, base);
+}
+// file: (WHATWG) : file:///C:/x et file://C:/x ont un hote vide et le
+// chemin /C:/x ; file://serveur/x a l'hote serveur
+const DRIVE = /^[A-Za-z][:|](?:[\/?#]|$)/;
+function fileURL(u, rest) {
+  let n = 0;
+  while (rest[n] === "/") n++;
+  if (n === 2 && !DRIVE.test(rest.slice(2))) {
+    authority(u, rest.slice(2));
+    if (u._host === "localhost") u._host = "";
+    return u;
+  }
+  rest = rest.slice(n);
+  const h = rest.indexOf("#"); if (h >= 0) { u._hash = rest.slice(h); rest = rest.slice(0, h); }
+  const q = rest.indexOf("?"); if (q >= 0) { u._query = rest.slice(q); rest = rest.slice(0, q); }
+  if (DRIVE.test(rest)) rest = rest[0] + ":" + rest.slice(2);
+  u._path = normPath(pctPath("/" + rest));
+  return u;
 }
 function relative(u, s, base) {
   u._user = base._user; u._pass = base._pass; u._host = base._host; u._port = base._port;
   const h = s.indexOf("#"); if (h >= 0) { u._hash = s.slice(h); s = s.slice(0, h); }
   const q = s.indexOf("?"); if (q >= 0) { u._query = s.slice(q); s = s.slice(0, q); }
   if (s === "") { u._path = base._path; if (q < 0) u._query = base._query; return u; }
-  if (s[0] === "/") u._path = normPath(pctPath(s));
+  if (s[0] === "/") {
+    // file: : /x garde la lettre de lecteur de la base (/C:/x)
+    const d = /^\/[A-Za-z]:(?=\/|$)/.exec(base._path);
+    if (u._protocol === "file:" && d && !/^\/[A-Za-z][:|]/.test(s)) s = d[0] + s;
+    u._path = normPath(pctPath(s));
+  }
   else u._path = normPath(base._path.replace(/[^\/]*$/, "") + pctPath(s));
   return u;
 }
