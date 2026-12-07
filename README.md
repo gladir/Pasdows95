@@ -29,6 +29,7 @@ _N'ayez pas peur ! Avec le Pascal, tout est possible !_
 	<tr><td><b>APPS/CHARMAP.PAS</b></td><td><b>Table de caractères</b> comme celle de Windows 95 (CHARMAP.EXE, compilé par <b>WPC -CW32</b>), voir la section <a href="#charmap">Table de caractères</a>.</td></tr>
 	<tr><td><b>APPS/ECHECS.PAS</b></td><td><b>Échecs</b> (ECHECS.EXE) porté d'OS2-0, voir la section <a href="#echecs">Échecs</a>.</td></tr>
 	<tr><td><b>APPS/SOL.PAS</b></td><td><b>Solitaire</b> (SOL.EXE), voir la section <a href="#solitaire">Solitaire</a>.</td></tr>
+	<tr><td><b>APPS/BARBU.PAS, BATAILLE.PAS, BREAKOUT.PAS, MISSILE.PAS, INVADERS.PAS, L25.PAS, PINBALL.PAS, MAHJONGG.PAS</b></td><td>Les <b>jeux d'OS2-0</b> (Barbu, Bataille, Casse-Brique, Commandement de missiles, Invasion de l'espace, L25, Machine à boule, Mahjong) portés du Presentation Manager à Win32 par une couche de traduction insérée dans chaque programme, voir la section <a href="#jeux-os2">Jeux d'OS2-0</a>.</td></tr>
 	<tr><td><b>APPS/DEFRAG.PAS</b>, <b>CLEANMGR.PAS</b>, <b>MSINFO32.PAS</b>, <b>MSTASK.PAS</b></td><td><b>Défragmenteur de disque</b>, <b>Nettoyage de disque</b>, <b>Informations système</b> et <b>Tâches planifiées</b>, voir la section <a href="#outils-systeme">Outils système</a>.</td></tr>
 	<tr><td><b>APPS/CDPLAYER.PAS</b></td><td><b>Lecteur CD</b> (CDPLAYER.EXE, compilé par <b>WPC -CW32</b>) par MCI cdaudio, voir la section <a href="#lecteurcd">Lecteur CD</a>.</td></tr>
 	<tr><td><b>APPS/FINDFILE.PAS</b></td><td><b>Rechercher</b> (FINDFILE.EXE) : fichiers ou dossiers, et ordinateur (/C), voir la section <a href="#rechercher">Rechercher</a>.</td></tr>
@@ -225,7 +226,7 @@ Comme dans Windows 95, <i>Démarrer, Programmes</i> commence par le groupe <b>Ac
 <ul>
 	<li><b>Accessoires</b> : les groupes <b>Communications</b>, <b>Jeux</b>, <b>Multimédia</b>, <b>Outils Internet</b> et <b>Outils système</b>, puis Bloc-notes, Calculatrice, <b>Carnet d'adresses</b>, <b>Imaging</b>, Paint et <b>Table de caractères</b> ;</li>
 	<li><b>Communications</b> : <b>Connexion Bureau à distance</b> (voir la section <a href="#rdp">Connexion Bureau à distance</a>) ;</li>
-	<li><b>Jeux</b> : <b>Échecs</b>, <b>FreeCell</b> et <b>Solitaire</b> ;</li>
+	<li><b>Jeux</b>, par ordre alphabétique : <b>Barbu</b>, <b>Bataille</b>, <b>Casse-Brique</b>, <b>Commandement de missiles</b>, <b>Échecs</b>, <b>FreeCell</b>, <b>Invasion de l'espace</b>, <b>L25</b>, <b>Machine à boule</b>, <b>Mahjong</b> et <b>Solitaire</b> (voir la section <a href="#jeux-os2">Jeux d'OS2-0</a>) ;</li>
 	<li><b>Multimédia</b> : <b>Lecteur CD</b>, <b>Lecteur MP3</b>, Contrôle du volume, puis les programmes DirectX installés : Outil de diagnostic DirectX (DXDIAG), DDTEST, D3DTEST, D3D8TEST et GLTEST ;</li>
 	<li><b>Outils Internet</b> : Navigateur Web, <b>Client FTP</b> (voir la section <a href="#ftp">Client FTP</a>), <b>Client SSH</b> (voir la section <a href="#ssh">Client SSH</a>), <b>Client GitHub</b> (voir la section <a href="#github">Client GitHub</a>), <b>Client SVN</b> (voir la section <a href="#svn">Client SVN</a>), puis NETTEST et HTTPGET s'ils sont installés ;</li>
 	<li><b>Outils système</b> : <b>Défragmenteur de disque</b>, Gestionnaire des tâches, <b>Informations système</b>, <b>Nettoyage de disque</b>, ScanDisk (vérification du disque C:), <b>Tâches planifiées</b>, puis FATTEST, PROCTEST et HELLO s'ils sont installés.</li>
@@ -245,7 +246,7 @@ Dans les fenêtres des programmes (et les boîtes de dialogue), <b>Tab</b> et <b
 	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_ACCESSOIRES.png" width="400" alt="Démarrer, Programmes, Accessoires, Jeux"><br><i>Démarrer, Programmes, Accessoires, Jeux, FreeCell</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_MULTIMEDIA.png" width="400" alt="Démarrer, Programmes, Accessoires, Multimédia"><br><i>Accessoires, Multimédia : Lecteur CD, Lecteur MP3, DirectX</i></td></tr>
 	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/CHARMAP.png" width="400" alt="Table de caractères"><br><i>Table de caractères : caractère agrandi, frappe Alt+0233</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_RECHERCHER.png" width="400" alt="Démarrer, Rechercher"><br><i>Démarrer, Rechercher</i></td></tr>
 	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/BUREAU_NOUVEAU.png" width="400" alt="Bureau, Nouveau"><br><i>Bureau : clic droit, Nouveau</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/BUREAU_RENOMMER.png" width="400" alt="Renommer"><br><i>Nouveau document texte : Renommer</i></td></tr>
-	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_OUTILS_SYSTEME.png" width="400" alt="Accessoires, Outils système"><br><i>Accessoires, Outils système</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_JEUX.png" width="400" alt="Accessoires, Jeux"><br><i>Accessoires, Jeux : Échecs, FreeCell, Solitaire ; bureau : Navigateur Web</i></td></tr>
+	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_OUTILS_SYSTEME.png" width="400" alt="Accessoires, Outils système"><br><i>Accessoires, Outils système</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_JEUX.png" width="400" alt="Accessoires, Jeux"><br><i>Accessoires, Jeux : les onze jeux</i></td></tr>
 </table>
 
 <h2 id="devkit">Developer Kit : Pascal Developer, Pasdows Debugger et Web Developer</h2>
@@ -383,6 +384,29 @@ Dans les fenêtres des programmes (et les boîtes de dialogue), <b>Tab</b> et <b
 	<li><i>Jeu, Options</i> : tirer une ou trois cartes, score standard (talon → colonne +5, pile de couleur +10, carte retournée +5, pioche recommencée −100 ou −20), Vegas (la partie coûte 52 $, 5 $ par carte, un ou trois passages, score cumulé) ou aucun, partie chronométrée (−2 toutes les 10 secondes, prime de fin), barre d'état ; <i>Annuler</i> (Ctrl+Z), <i>Distribuer</i> (F2) ;</li>
 	<li>partie gagnée : les cartes s'envolent des piles et rebondissent, comme sous Windows (Alt+Maj+2 la gagne aussitôt, comme le raccourci du Solitaire de Windows).</li>
 </ul>
+
+<h2 id="jeux-os2">Jeux d'OS2-0</h2>
+
+<i>Démarrer, Programmes, Accessoires, Jeux</i> contient aussi huit jeux du Presentation Manager du dépôt <a href="https://github.com/gladir/OS2-0">OS2-0</a>, portés pour Windows 95 et compilés par <b>WPC -CW32</b> :
+<ul>
+	<li><b>Barbu</b> (APPS/BARBU.PAS, BARBU.EXE) : le jeu de levées à quatre et à contrats (levées, cœurs, dames, roi de cœur, dernière levée, salade), contre trois joueurs de l'ordinateur ;</li>
+	<li><b>Bataille</b> (APPS/BATAILLE.PAS, BATAILLE.EXE) : le jeu de cartes à deux joueurs, avec batailles et jeu automatique ;</li>
+	<li><b>Casse-Brique</b> (APPS/BREAKOUT.PAS, BREAKOUT.EXE) : raquette aux flèches ou à la souris, Espace pour lancer la balle ;</li>
+	<li><b>Commandement de missiles</b> (APPS/MISSILE.PAS, MISSILE.EXE) : défendre les villes en tirant des antimissiles (souris ou flèches, clic ou Espace) ;</li>
+	<li><b>Invasion de l'espace</b> (APPS/INVADERS.PAS, INVADERS.EXE) : vagues d'envahisseurs, abris et soucoupe ;</li>
+	<li><b>L25</b> (APPS/L25.PAS, L25.EXE) : le parcours du cavalier sur un damier de 25 cases (annuler, solution) ;</li>
+	<li><b>Machine à boule</b> (APPS/PINBALL.PAS, PINBALL.EXE) : un flipper ; Espace tire le ressort et le relâche (ou Ctrl), Maj gauche et Maj droite actionnent les batteurs, K secoue la table ;</li>
+	<li><b>Mahjong</b> (APPS/MAHJONGG.PAS, MAHJONGG.EXE) : le solitaire de Mahjong (paires de tuiles libres, indice, annulation).</li>
+</ul>
+Le code des jeux est celui d'OS2-0, inchangé : seules les déclarations External de PMWIN, PMGPI, DOSCALLS, VIOCALLS, KBDCALLS et MDM sont remplacées par une couche de traduction de quelques centaines de lignes insérée au début de chaque programme (sans unité ni fichier d'inclusion). Elle crée une fenêtre Win32 qui joue le rôle du cadre et de la zone client de PM et traduit les messages (WM_PAINT, WM_CHAR, WM_KEYDOWN, souris, minuteries, menus) en messages de PM pour la procédure du jeu. Les coordonnées de PM (origine en bas à gauche) sont retournées ; les couleurs CLR_ suivent la palette d'OS2-0 ; GpiBox, GpiLine et WinDrawText deviennent des appels de GDI, GpiDrawBits un StretchDIBits, les gabarits de menus de PM des menus Win32 ; la police 8x16 de VioGetFont est dessinée puis relue ; KbdGetStatus lit Maj gauche et droite par GetKeyState (VK_LSHIFT, VK_RSHIFT, que le noyau tient maintenant à jour) ; les sons de MdmPlay deviennent des images WAV jouées par PlaySound. Les textes, en page 437, sont convertis en ANSI sous un vrai Windows. Comme North Commander, ces programmes n'importent que KERNEL32, USER32, GDI32, ADVAPI32 et WINMM : ils tournent aussi sous Windows.
+
+<table>
+	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/MENU_JEUX.png" width="400" alt="Démarrer, Programmes, Accessoires, Jeux"><br><i>Accessoires, Jeux : les onze jeux</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_MAHJONG.png" width="400" alt="Mahjong"><br><i>Mahjong</i></td></tr>
+	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_BARBU.png" width="400" alt="Barbu"><br><i>Barbu : choix du contrat</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_BATAILLE.png" width="400" alt="Bataille"><br><i>Bataille</i></td></tr>
+	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_BREAKOUT.png" width="400" alt="Casse-Brique"><br><i>Casse-Brique</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_MISSILE.png" width="400" alt="Commandement de missiles"><br><i>Commandement de missiles</i></td></tr>
+	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_INVADERS.png" width="400" alt="Invasion de l'espace"><br><i>Invasion de l'espace</i></td><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_L25.png" width="400" alt="L25"><br><i>L25 : le parcours du cavalier</i></td></tr>
+	<tr><td align="center"><img src="IMAGE/SCREENSHOTS/JEUX_PINBALL.png" width="400" alt="Machine à boule"><br><i>Machine à boule</i></td><td></td></tr>
+</table>
 
 <h2 id="outils-systeme">Outils système</h2>
 

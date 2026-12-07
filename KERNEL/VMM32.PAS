@@ -8477,7 +8477,9 @@ Const
   icAppWiz   = 56; icRdp      = 57; icFtp      = 58; icSsh      = 59;
   icPasDev   = 60; icPasDbg   = 61; icGit      = 62; icSvn      = 63;
   icWebDev   = 64; icVirt     = 65; icWord     = 66; icSheet    = 67;
-  icNc       = 68;
+  icNc       = 68; icBarbu    = 69; icWar      = 70; icBreakout = 71;
+  icMissile  = 72; icInvader  = 73; icL25      = 74; icPinball  = 75;
+  icMahjong  = 76;                  { jeux : meme ordre que GameExe }
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10063,6 +10065,100 @@ Begin
       QR(2, 23, 29, 26, cBlack);
       QR(3, 24, 6, 25, cTeal); QR(9, 24, 12, 25, cTeal);
       QR(15, 24, 18, 25, cTeal); QR(21, 24, 24, 25, cTeal);
+    End;
+    icBarbu :
+    Begin
+      { Barbu : roi de coeur (couronne, visage et barbe) }
+      IFrame(5, 1, 26, 30, cWhite);
+      QR(10, 6, 21, 9, cYellow); QR(10, 4, 11, 5, cYellow);
+      QR(15, 3, 16, 5, cYellow); QR(20, 4, 21, 5, cYellow);
+      QD(16, 14, 4, cCream); QR(13, 13, 13, 13, cBlack);
+      QR(18, 13, 18, 13, cBlack);
+      For I := 0 To 5 Do QR(11 + I, 17 + I, 20 - I, 17 + I, cMaroon);
+      QD(9, 26, 2, cRed); QD(13, 26, 2, cRed); QR(8, 27, 14, 27, cRed);
+      QR(10, 28, 12, 28, cRed);
+    End;
+    icWar :
+    Begin
+      { Bataille : deux cartes face a face, pique noir et carreau rouge }
+      IFrame(2, 5, 16, 28, cWhite);
+      QD(7, 15, 2, cBlack); QD(11, 15, 2, cBlack);
+      For I := 0 To 3 Do QR(9 - I, 10 + I, 9 + I, 10 + I, cBlack);
+      QR(9, 15, 9, 20, cBlack); QR(7, 20, 11, 20, cBlack);
+      IFrame(15, 3, 29, 26, cWhite);
+      For I := 0 To 5 Do QR(22 - I, 9 + I, 22 + I, 9 + I, cRed);
+      For I := 0 To 5 Do QR(17 + I, 15 + I, 27 - I, 15 + I, cRed);
+    End;
+    icBreakout :
+    Begin
+      { Casse-Brique : rangees de briques, balle et raquette }
+      IFrame(1, 2, 30, 29, cBlack);
+      For I := 0 To 5 Do
+      Begin
+        QR(3 + I * 4, 5, 5 + I * 4, 6, cRed);
+        QR(3 + I * 4, 8, 5 + I * 4, 9, cYellow);
+        QR(3 + I * 4, 11, 5 + I * 4, 12, cLime);
+      End;
+      QR(9, 13, 12, 14, cBlack); QD(15, 19, 1, cWhite);
+      QR(11, 25, 20, 26, cAqua);
+    End;
+    icMissile :
+    Begin
+      { Commandement de missiles : trainees, explosion et villes }
+      IFrame(1, 2, 30, 29, cNavy);
+      QL(5, 3, 11, 18, cRed); QL(26, 3, 20, 14, cRed);
+      QD(20, 13, 4, cYellow); QD(20, 13, 2, cWhite);
+      QL(16, 26, 20, 13, cAqua);
+      QR(2, 26, 29, 28, cOlive); QR(5, 23, 8, 25, cBlue);
+      QR(22, 23, 25, 25, cBlue); QR(14, 22, 17, 25, cSilver);
+    End;
+    icInvader :
+    Begin
+      { Invasion de l'espace : envahisseur vert au-dessus du canon }
+      IFrame(1, 2, 30, 29, cBlack);
+      QR(9, 5, 10, 6, cLime); QR(21, 5, 22, 6, cLime);
+      QR(11, 7, 20, 8, cLime); QR(9, 9, 22, 10, cLime);
+      QR(7, 11, 24, 14, cLime); QR(11, 11, 12, 12, cBlack);
+      QR(19, 11, 20, 12, cBlack); QR(7, 15, 8, 18, cLime);
+      QR(23, 15, 24, 18, cLime); QR(11, 15, 13, 16, cLime);
+      QR(18, 15, 20, 16, cLime);
+      QR(15, 20, 16, 22, cWhite);
+      QR(11, 26, 20, 27, cAqua); QR(14, 24, 17, 25, cAqua);
+    End;
+    icL25 :
+    Begin
+      { L25 : damier de 5 x 5 cases et cavalier }
+      For I := 0 To 24 Do
+        If Odd(I + I Div 5) Then
+          QR(2 + (I Mod 5) * 6, 2 + (I Div 5) * 6, 7 + (I Mod 5) * 6,
+             7 + (I Div 5) * 6, cGreen)
+        Else QR(2 + (I Mod 5) * 6, 2 + (I Div 5) * 6, 7 + (I Mod 5) * 6,
+                7 + (I Div 5) * 6, cCream);
+      QB(2, 2, 31, 31, cBlack);
+      QR(10, 25, 22, 27, cBlack); QR(12, 18, 20, 24, cBlack);
+      QR(10, 11, 19, 17, cBlack); QR(14, 8, 16, 10, cBlack);
+      QR(12, 13, 13, 14, cWhite);
+    End;
+    icPinball :
+    Begin
+      { Machine a boule : table, champignons, batteurs et boule }
+      IFrame(4, 1, 27, 30, cNavy);
+      QD(11, 8, 3, cRed); QD(20, 8, 3, cYellow); QD(16, 14, 3, cLime);
+      QD(11, 8, 1, cWhite); QD(20, 8, 1, cWhite); QD(16, 14, 1, cWhite);
+      QL(7, 23, 13, 26, cWhite); QL(7, 24, 13, 27, cWhite);
+      QL(24, 23, 18, 26, cWhite); QL(24, 24, 18, 27, cWhite);
+      QD(22, 19, 2, cSilver); QR(25, 4, 25, 29, cGray);
+    End;
+    icMahjong :
+    Begin
+      { Mahjong : tuiles ivoire empilees (bambou vert, cercles, dragon) }
+      IFrame(2, 9, 13, 26, cCream); QR(2, 26, 13, 28, cOlive);
+      QR(5, 12, 6, 23, cGreen); QR(9, 12, 10, 23, cGreen);
+      IFrame(16, 9, 27, 26, cCream); QR(16, 26, 27, 28, cOlive);
+      QC(21, 14, 3, cBlue); QC(21, 21, 3, cRed);
+      IFrame(9, 3, 20, 20, cCream); QR(9, 20, 20, 22, cOlive);
+      QR(12, 7, 17, 8, cRed); QR(14, 7, 15, 17, cRed);
+      QR(11, 12, 18, 13, cRed);
     End;
     icVirt :
     Begin
@@ -13948,6 +14044,13 @@ Begin
     If (KeyState[Vk] And $80) = 0 Then KeyState[Vk] := KeyState[Vk] Xor 1;
     KeyState[Vk] := KeyState[Vk] Or $80;
   End;
+  { cote gauche ou droit : VK_LSHIFT A0h ... VK_RMENU A5h }
+  If (Vk >= $10) And (Vk <= $12) Then
+  Begin
+    W := $A0 + (Vk - $10) * 2;
+    If (Sc = $36) Or Ext Then Inc(W);
+    KeyState[W] := Ord(Not Up) * $80;
+  End;
   Alt := (KeyState[$12] And $80) <> 0;
   Lp := 1 Or (Sc Shl 16);
   If Ext Then Lp := Lp Or $01000000;
@@ -14279,7 +14382,7 @@ Const
   cmMstsc = 86; cmFtp = 93; cmSsh = 94; cmPasDev = 95; cmPasDbg = 96;
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
   cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
-  cmNorth = 806;
+  cmNorth = 806; cmGameBase = 810;  { + jeu (GameExe) }
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -14610,6 +14713,35 @@ Const
 Var
   KnownHere : Array[0..KnownN - 1] Of Boolean;
 
+{ Jeux (ports Win32 des jeux d'OS2-0) du menu Accessoires > Jeux, dans
+  l'ordre des icones icBarbu... }
+Const
+  GameN = 8;
+  GameExe : Array[0..GameN - 1] Of String[12] = ('BARBU.EXE',
+    'BATAILLE.EXE', 'BREAKOUT.EXE', 'MISSILE.EXE', 'INVADERS.EXE',
+    'L25.EXE', 'PINBALL.EXE', 'MAHJONGG.EXE');
+
+Function GameTitle(K : LongInt) : String;
+Begin
+  Case K Of
+    1 : GameTitle := L('Bataille', 'War', 'Krieg', 'Battaglia', 'Guerra');
+    2 : GameTitle := L('Casse-Brique', 'Breakout', 'Breakout', 'Breakout',
+                       'Breakout');
+    3 : GameTitle := L('Commandement de missiles', 'Missile Command',
+                       'Raketenabwehr', 'Comando missili',
+                       'Comando de misiles');
+    4 : GameTitle := L('Invasion de l''espace', 'Space Invasion',
+                       'Weltrauminvasion', 'Invasione spaziale',
+                       'Invasi'#162'n espacial');
+    5 : GameTitle := 'L25';
+    6 : GameTitle := L('Machine '#133' boule', 'Pinball', 'Flipper',
+                       'Flipper', 'Pinball');
+    7 : GameTitle := 'Mahjong';
+  Else
+    GameTitle := 'Barbu';
+  End;
+End;
+
 Function KnownTitle(K : LongInt) : String;
 Begin
   Case K Of
@@ -14714,6 +14846,8 @@ Begin
     (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE') Or (Nm = 'NC.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
+  For K := 0 To GameN - 1 Do
+    If Nm = GameExe[K] Then MenuApp := True;
 End;
 
 Procedure DeskShortcuts; Forward;
@@ -15318,7 +15452,7 @@ Begin
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
-    mnGames : MenuCount := 3;
+    mnGames : MenuCount := 3 + GameN;
     mnMedia : MenuCount := 3 + KnownCount('M');
     mnInet : MenuCount := 5 + KnownCount('I');
     mnSettings : MenuCount := 10;
@@ -15581,21 +15715,27 @@ Begin
       Cmd := cmMstsc; Icon := icRdp;
     End;
     mnGames :
-      If I = 0 Then
+      { ordre alphabetique : 4 jeux, Echecs, FreeCell, 4 jeux, Solitaire }
+      If I = 4 Then
       Begin
         T := L(#144'checs', 'Chess', 'Schach', 'Scacchi', 'Ajedrez');
         Cmd := cmChess; Icon := icChess;
       End
-      Else If I = 1 Then
+      Else If I = 5 Then
       Begin
         T := 'FreeCell';
         Cmd := cmFreeCell; Icon := icCards;
       End
-      Else
+      Else If I >= 10 Then
       Begin
         T := L('Solitaire', 'Solitaire', 'Solit'#132'r', 'Solitario',
                'Solitario');
         Cmd := cmSol; Icon := icSolitair;
+      End
+      Else
+      Begin
+        K := I - Ord(I > 5) * 2;
+        T := GameTitle(K); Cmd := cmGameBase + K; Icon := icBarbu + K;
       End;
     mnMedia :
       If I = 0 Then
@@ -17096,8 +17236,15 @@ End;
 
 { Icone d'un programme du systeme (nom du fichier .EXE) }
 Function ExeIcon(Nm : String) : LongInt;
+Var K : LongInt;
 Begin
   Nm := UpStr(Nm);
+  For K := 0 To GameN - 1 Do
+    If Nm = GameExe[K] Then
+    Begin
+      ExeIcon := icBarbu + K;
+      Exit;
+    End;
   If Nm = 'FREECELL.EXE' Then ExeIcon := icCards
   Else If Nm = 'ECHECS.EXE' Then ExeIcon := icChess
   Else If Nm = 'SOL.EXE' Then ExeIcon := icSolitair
@@ -23416,6 +23563,8 @@ Begin
     cmImaging : RunSys('IMAGING.EXE', '', 'Imaging');
     cmChess : RunSys('ECHECS.EXE', '', #144'checs');
     cmSol : RunSys('SOL.EXE', '', 'Solitaire');
+    cmGameBase .. cmGameBase + GameN - 1 :
+      RunSys(GameExe[Cmd - cmGameBase], '', GameTitle(Cmd - cmGameBase));
     cmDefrag : RunSys('DEFRAG.EXE', '', 'Defrag');
     cmCleanMgr : RunSys('CLEANMGR.EXE', '', 'Cleanmgr');
     cmMsInfo : RunSys('MSINFO32.EXE', '', 'Msinfo32');
