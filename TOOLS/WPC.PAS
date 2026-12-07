@@ -48743,11 +48743,16 @@ Begin
 
   { ========== Calculer la disposition de la section .idata ========== }
   { IDT : (DllGrpCnt + 1) * 20 bytes }
-  IdtSize := (DllGrpCnt + 1) * 20;
+  { -CVMM32 : le noyau n a pas de repertoire d importation ; seule l IAT
+    (liee aux thunks _TPX_) sert : pas d IDT, d ILT, de noms d API ni de
+    noms de DLL (environ 50 Ko de moins sous la limite de 3 Mo) }
+  If KrnVmm32 Then IdtSize := 0
+  Else IdtSize := (DllGrpCnt + 1) * 20;
   CurOfs := IdtSize;
 
   { ILT per DLL }
   IltOfs := CurOfs;
+  If Not KrnVmm32 Then
   For DI := 0 To DllGrpCnt - 1 Do
   Begin
     IltPerDll^[DI] := CurOfs;
@@ -48764,6 +48769,7 @@ Begin
 
   { Hint/Name Table }
   HntOfs := CurOfs;
+  If Not KrnVmm32 Then
   For DI := 0 To DllGrpCnt - 1 Do
     For AI := 0 To DllGroups^[DI].Cnt - 1 Do
     Begin
@@ -48775,6 +48781,7 @@ Begin
 
   { DLL Name strings }
   DnmOfs := CurOfs;
+  If Not KrnVmm32 Then
   For DI := 0 To DllGrpCnt - 1 Do
   Begin
     DnmPerDll^[DI] := CurOfs;
@@ -49112,6 +49119,8 @@ Begin
   IdataFileBase := HdrSize + TextRawSize + DataRawSize;
 
   { --- IDT (Import Directory Table) --- }
+  If Not KrnVmm32 Then
+  Begin
   For DI := 0 To DllGrpCnt - 1 Do
   Begin
     PEWrD(IdataRVA + IltPerDll^[DI]); { OriginalFirstThunk (ILT) }
@@ -49132,6 +49141,7 @@ Begin
       PEWrD(IdataRVA + HntPerImp^[ImpIdx]);
     End;
     PEWrD(0); { null terminator }
+  End;
   End;
 
   { --- IAT (Import Address Table) per DLL - identique au ILT --- }
@@ -49155,6 +49165,7 @@ Begin
   End;
 
   { --- Hint/Name Table --- }
+  If Not KrnVmm32 Then
   For DI := 0 To DllGrpCnt - 1 Do
     For AI := 0 To DllGroups^[DI].Cnt - 1 Do
     Begin
@@ -49166,6 +49177,7 @@ Begin
     End;
 
   { --- DLL Name strings --- }
+  If Not KrnVmm32 Then
   For DI := 0 To DllGrpCnt - 1 Do
   Begin
     PEPadTo(IdataFileBase + DnmPerDll^[DI]);

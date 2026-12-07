@@ -11,6 +11,7 @@
 Program EXCEL;
 
 {$R-,S-}
+{$IFDEF WPC}{$APPTYPE GUI}{$ENDIF}
 {$M 2097152}      { pile de 2 Mo : evaluation recursive des formules }
 
 { Compilation : WPC -CW32 APPS\EXCELSIO.PAS EXCELSIO.EXE
@@ -2405,12 +2406,13 @@ Var Sum, MinV, MaxV, Prod: Double; Cnt, CntA: LongInt;
 Begin
  N := UpStr(FName);
  Op := 1;
- If N = 'SUM' Then Op := 1
- Else If N = 'COUNT' Then Op := 2
+ { noms francais (comme Excel en francais) : SOMME, NB, NBVAL }
+ If (N = 'SUM') Or (N = 'SOMME') Then Op := 1
+ Else If (N = 'COUNT') Or (N = 'NB') Then Op := 2
  Else If N = 'MIN' Then Op := 3
  Else If N = 'MAX' Then Op := 4
  Else If (N = 'AVERAGE') Or (N = 'AVG') Or (N = 'MOYENNE') Then Op := 5
- Else If N = 'COUNTA' Then Op := 6
+ Else If (N = 'COUNTA') Or (N = 'NBVAL') Then Op := 6
  Else If (N = 'PRODUCT') Or (N = 'PRODUIT') Then Op := 7;
  Sum := 0; MinV := 0; MaxV := 0; Prod := 1;
  Cnt := 0; CntA := 0; First := True;
@@ -2470,8 +2472,8 @@ Var N: String; Args: Array[0..7] Of TEvalRes; NArgs: Integer;
 Begin
  N := UpStr(FName);
  { Aggregats }
- If (N = 'SUM') Or (N = 'COUNT') Or (N = 'MIN') Or (N = 'MAX')
-    Or (N = 'AVERAGE') Or (N = 'AVG') Or (N = 'MOYENNE') Or (N = 'COUNTA')
+ If (N = 'SUM') Or (N = 'SOMME') Or (N = 'COUNT') Or (N = 'NB') Or (N = 'MIN') Or (N = 'MAX')
+    Or (N = 'AVERAGE') Or (N = 'AVG') Or (N = 'MOYENNE') Or (N = 'COUNTA') Or (N = 'NBVAL')
     Or (N = 'PRODUCT') Or (N = 'PRODUIT') Then Begin
   CallFunction := CallAggregate(N); Exit;
  End;
@@ -4625,9 +4627,12 @@ Begin RightPressed := ((Mouse.B And 2) <> 0) And ((LastClickB And 2) = 0); End;
 {                       ACTIONS DE MENU                                  }
 { ====================================================================== }
 
+Function AskSaveChanges(Const Action : String) : Boolean; Forward;
+
 Procedure ActionNew;
 Var I: Integer;
 Begin
+ If Not AskSaveChanges('') Then Exit;
  FreeAllImages;
  FreeAllCharts;
  For I := 1 To WB.Count Do If WB.Sheets[I] <> Nil Then Begin
@@ -7711,6 +7716,25 @@ Begin
  End;
 End;
 
+{ classeur modifie : Enregistrer les modifications ? (comme Windows) ;
+  Oui : enregistrer (vrai si c'est fait), Non : vrai, Annuler : faux }
+Function AskSaveChanges(Const Action : String) : Boolean;
+Var R : LongInt; N : String;
+Begin
+ AskSaveChanges := True;
+ If Not WB.Modified Then Exit;
+ N := WB.FileName;
+ If N = '' Then N := 'Classeur1';
+ R := OsBox('Excelsior', 'Enregistrer les modifications de ' + N + ' ?', 5 Or MB_QUERY);  { MB_YESNOCANCEL }
+ NeedFullRedraw := True;
+ If R = 6 Then
+ Begin
+  ActionSave;
+  AskSaveChanges := Not WB.Modified;
+ End
+ Else AskSaveChanges := R = 7;
+End;
+
 Procedure ActionOpen;
 Var FN: String; OK: Boolean;
 Begin
@@ -8842,7 +8866,7 @@ Begin
       2: ActionOpen;
       4: ActionSave;
       5: ActionSaveAs;
-     10: Halt(0);
+     10: If AskSaveChanges('') Then Halt(0);
      End;
   2: Case I Of
       1: DoUndo;
@@ -9156,8 +9180,8 @@ Begin
    K_ALT_T     : Begin MenuOpen := 5; MenuKeyboardLoop; End;
    K_ALT_D     : Begin MenuOpen := 7; MenuKeyboardLoop; End;
    K_ALT_W     : Begin MenuOpen := 8; MenuKeyboardLoop; End;
-   K_ALT_Q     : Halt(0);
-   #107        : Halt(0);   { Alt+F4 }
+   K_ALT_Q     : If AskSaveChanges('') Then Halt(0);
+   #107        : If AskSaveChanges('') Then Halt(0);   { Alt+F4 }
   End;
  End Else Begin
   Case K1 Of

@@ -2581,8 +2581,9 @@ Begin
     Informations systeme, Planificateur de taches), le Panneau de
     configuration, la Connexion Bureau a distance et le Developer Kit
     (Pascal Developer, Pasdows Debugger, compilateur WPC), la
-    Virtualisation (VIRTUAL.EXE), WorDium et Excelsior sont toujours
-    installes ; le morceau d'exemple suit les sons du systeme }
+    Virtualisation (VIRTUAL.EXE), WorDium, Excelsior et North
+    Commander (NC.EXE) sont toujours installes ; le morceau
+    d'exemple suit les sons du systeme }
   If (N = 'AURORE.MP3') And Not CompSnd Then Exit;
   If (E = '.EXE') And (N <> 'COMMAND.EXE') And (N <> 'PAINT.EXE') And
      (N <> 'CALC.EXE') And (N <> 'TASKMGR.EXE') And (N <> 'DXDIAG.EXE') And
@@ -2598,7 +2599,8 @@ Begin
      (N <> 'PASDEV.EXE') And (N <> 'PASDBG.EXE') And (N <> 'WPC.EXE') And
      (N <> 'GITCLI.EXE') And (N <> 'SVNCLI.EXE') And
      (N <> 'WEBDEV.EXE') And (N <> 'VIRTUAL.EXE') And
-     (N <> 'WORDIUM.EXE') And (N <> 'EXCELSIO.EXE') And Not CompEx Then
+     (N <> 'WORDIUM.EXE') And (N <> 'EXCELSIO.EXE') And
+     (N <> 'NC.EXE') And Not CompEx Then
     Exit;
   WantFile := True;
 End;
