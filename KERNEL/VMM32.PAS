@@ -21553,6 +21553,9 @@ Begin
   VpWritable := Ok;
 End;
 
+{ lecteur reseau V : dossier partage de VirtualBox ? (partie 16c) }
+Function NetIsVb(V : LongInt) : Boolean; Forward;
+
 Function VpFs(D : Char) : String;
 Var V : LongInt;
 Begin
@@ -21562,6 +21565,8 @@ Begin
     If VolType[V] = 32 Then VpFs := 'FAT32'
     Else If VolType[V] = NtfsT Then VpFs := 'NTFS'
     Else If VolType[V] = HpfsT Then VpFs := 'HPFS'
+    Else If (VolType[V] = NetT) And NetIsVb(V) Then
+      VpFs := 'VBoxSF'
     Else If VolType[V] = NetT Then VpFs := 'NTFS (SMB2)'
     Else VpFs := 'FAT';
   End
@@ -21661,7 +21666,7 @@ End;
 
 { Ligne d'espace : carre de couleur, libelle, octets, taille courte }
 Procedure VpRow(X1, X2, Y, C : LongInt; Const T : String; Secs : LongInt);
-Var B : String;
+Var B, S : String; R, K : LongInt;
 Begin
   If C >= 0 Then
   Begin
@@ -21669,10 +21674,20 @@ Begin
     Box(X1 + 20, Y + 2, X1 + 32, Y + 14, cBlack);
   End;
   OutTxt(X1 + 40, Y, T, cBlack);
+  S := SizeShort(Secs);
+  OutTxt(X2 - 18 - TextW(S), Y, S, cBlack);
+  { colonne des octets : entre l'etiquette et la taille abregee ; un
+    grand nombre (lecteur reseau de plusieurs Go) perd le mot octets }
+  R := X2 - 30 - TextW(S);
+  If R > X1 + 330 Then R := X1 + 330;
   B := BytesStr(Secs);
-  OutTxt(X1 + 330 - TextW(B), Y, B, cBlack);
-  B := SizeShort(Secs);
-  OutTxt(X2 - 18 - TextW(B), Y, B, cBlack);
+  If R - TextW(B) < X1 + 48 + TextW(T) Then
+  Begin
+    K := Length(B);
+    While (K > 1) And (B[K] <> ' ') Do Dec(K);
+    B := Copy(B, 1, K - 1);
+  End;
+  OutTxt(R - TextW(B), Y, B, cBlack);
 End;
 
 Procedure PaintVolProps(W : LongInt);
@@ -21706,6 +21721,9 @@ Begin
       Else If FatVolOf(D + ':') < 0 Then
         T := L('Disque virtuel', 'RAM Disk', 'RAM-Laufwerk',
                'Disco virtuale', 'Disco virtual')
+      Else If VolType[FatVolOf(D + ':')] = NetT Then
+        T := L('Lecteur r'#130'seau', 'Network Drive', 'Netzlaufwerk',
+               'Unit'#133' di rete', 'Unidad de red')
       Else T := L('Disque local', 'Local Disk', 'Lokaler Datentr'#132'ger',
                   'Disco locale', 'Disco local');
       OutTxt(X1 + 130, Y1 + 74, T + ' (' + VpFs(D) + ')', cBlack);
@@ -28134,6 +28152,8 @@ Begin
       If VolType[V] = 32 Then PutPStr(PFs, 'FAT32', FsSize)
       Else If VolType[V] = NtfsT Then PutPStr(PFs, 'NTFS', FsSize)
       Else If VolType[V] = HpfsT Then PutPStr(PFs, 'HPFS', FsSize)
+      Else If (VolType[V] = NetT) And NetIsVb(V) Then
+        PutPStr(PFs, 'VBoxSharedFolderFS', FsSize)
       Else If VolType[V] = NetT Then PutPStr(PFs, 'NTFS', FsSize)
       Else PutPStr(PFs, 'FAT', FsSize);
     If (PFlags <> 0) And (VolType[V] = NtfsT) Then MemL[0:PFlags] := $1F;
@@ -72688,6 +72708,7 @@ Type
   End;
   TNetDrv = Record
     Used, Conn, Sign, Persist : Boolean;
+    Vb : Boolean;                    { \\VBOXSVR : dossier de VirtualBox }
     Vol, Sock, Tree, SessLo, SessHi, Mid, MaxRd, MaxWr, SpcT : LongInt;
     Server, Share, User, Dom : String[63];
   End;
@@ -73397,10 +73418,14 @@ Begin
 End;
 
 { Lecteur pret (connexion etablie au besoin) ; SmbLastErr sinon }
+Function VsMap(N : LongInt) : LongInt; Forward;
+
 Function NdEnsure(N : LongInt) : Boolean;
 Begin
   SmbLastErr := 0;
-  If Not Nds^[N].Conn Then SmbLastErr := NdConnect(N);
+  If Not Nds^[N].Conn Then
+    If Nds^[N].Vb Then SmbLastErr := VsMap(N)
+    Else SmbLastErr := NdConnect(N);
   NdEnsure := Nds^[N].Conn;
 End;
 
@@ -73482,6 +73507,12 @@ Begin
   NdOfVol := -1;
   If (V >= 0) And (V < VolN) And (VolType[V] = NetT) And (Nds <> Nil) Then
     If Nds^[VolStart[V]].Used Then NdOfVol := VolStart[V];
+End;
+
+Function NetIsVb(V : LongInt) : Boolean;
+Begin
+  NetIsVb := False;
+  If NdOfVol(V) >= 0 Then NetIsVb := Nds^[NdOfVol(V)].Vb;
 End;
 
 { Nom (UTF-16, N caracteres) -> chaine Latin-1 }
@@ -73593,6 +73624,648 @@ Begin
                (Ticks - SmbCT < 2000);
 End;
 
+{ ---- dossiers partages de VirtualBox (\\VBOXSVR\nom) ---- }
+
+{ Sous VirtualBox, un lecteur \\VBOXSVR\nom n'est pas un partage SMB :
+  c'est un dossier partage de la machine virtuelle (Configuration,
+  Dossiers partages), lu par le service HGCM VBoxSharedFolders du
+  VMMDev (PCI 80EE:CAFE), comme le VBOXSF.IFS d'OS2-0 : requete
+  HGCM_CALL32 (type 62) dont les parametres sont des entiers ou des
+  tampons (adresse lineaire, ici dans le tas du noyau) ; une reponse
+  differee (VINF_HGCM_ASYNC_EXECUTE) est attendue sur le drapeau DONE.
+  Fonctions de shflsvc.h : MAP_FOLDER (racine du dossier), CREATE
+  (ouvrir, creer, consulter), READ, WRITE, LIST (SHFLDIRINFO), CLOSE,
+  INFORMATION (taille, volume), REMOVE, RENAME. Noms en UTF-16
+  (SHFLSTRING), heures en ns depuis 1970. Le lecteur reste un volume
+  NetT : l'Explorateur, les programmes et l'invite DOS s'en servent
+  comme d'un disque. Transport d'essai (QEMU n'a pas de VMMDev) :
+  NET USE /VBOXTEST:adresse:port envoie les requetes et le contenu de
+  leurs tampons par TCP a un simulateur de l'hote (taille, requete,
+  tampons ; reponse : requete puis tampons). }
+
+Var
+  VsTstIp, VsTstPort, VsSock, VsClient : LongInt;
+  VsConn, VsDead : Boolean;
+  VsReq, VsPrm, VsS1, VsS2, VsDat, VsNP : LongInt;
+  VsLo, VsHi, VsRes, VsAttr, VsSize, VsTime : LongInt;
+
+Const
+  VsDatSz = 65536;
+
+{ tampons : ceux du client SMB (un seul echange a la fois) }
+Procedure VsBufs;
+Begin
+  VsReq := (SmbWk + 15) And Not 15;
+  VsPrm := VsReq + 512; VsS1 := VsReq + 1024; VsS2 := VsReq + 2560;
+  VsDat := SmbTx;
+End;
+
+Procedure VsNew(T, Size : LongInt);
+Begin
+  FillMem(VsReq, Size, 0);
+  MemL[0:VsReq] := Size; MemL[0:VsReq + 4] := $10001;
+  MemL[0:VsReq + 8] := T; MemL[0:VsReq + 12] := -1;
+End;
+
+{ HGCM_CALL32 : fonction Fn, N parametres }
+Procedure VsBegin(Fn, N : LongInt);
+Begin
+  VsNew(62, 44 + N * 12);
+  MemL[0:VsReq + 32] := VsClient; MemL[0:VsReq + 36] := Fn;
+  MemL[0:VsReq + 40] := N;
+  VsNP := 0;
+End;
+
+Procedure VsP(T, A, B : LongInt);
+Var P : LongInt;
+Begin
+  P := VsReq + 44 + VsNP * 12;
+  MemL[0:P] := T; MemL[0:P + 4] := A; MemL[0:P + 8] := B;
+  Inc(VsNP);
+End;
+
+Procedure VsP32(V : LongInt);
+Begin
+  VsP(1, V, 0);
+End;
+
+Function VsPVal(I : LongInt) : LongInt;
+Begin
+  VsPVal := MemL[0:VsReq + 48 + I * 12];
+End;
+
+{ Noms : page OEM de Pasdows <-> UTF-16 (par ANSI) }
+Function VsName(A, N : LongInt) : String;
+Var S : String; K, W, C : LongInt;
+Begin
+  S := '';
+  For K := 0 To Min(N, 255) - 1 Do
+  Begin
+    W := MemW[0:A + K * 2];
+    C := UniAnsi(W);
+    If (C = 63) And (W <> 63) Then C := 95;
+    If C >= 128 Then C := AnsiOem[C];
+    S := S + Chr(C);
+  End;
+  VsName := S;
+End;
+
+{ SHFLSTRING de S en A ; sa taille }
+Function VsStr(A : LongInt; S : String) : LongInt;
+Var K, I, C : LongInt;
+Begin
+  For I := 1 To Length(S) Do
+  Begin
+    C := Ord(S[I]);
+    If C >= 128 Then C := OemAnsi[C];
+    MemW[0:A + 2 + I * 2] := C;
+  End;
+  K := Length(S) * 2;
+  MemW[0:A + 4 + K] := 0;
+  MemW[0:A] := K + 2; MemW[0:A + 2] := K;
+  VsStr := K + 6;
+End;
+
+Function VsSend(A, N : LongInt) : Boolean;
+Var K, R : LongInt;
+Begin
+  VsSend := False;
+  K := 0;
+  While K < N Do
+  Begin
+    R := WS_send(VsSock, A + K, N - K, 0);
+    If R <= 0 Then Exit;
+    K := K + R;
+  End;
+  VsSend := True;
+End;
+
+Procedure VsLost;
+Var I : LongInt;
+Begin
+  If VsConn Then WS_closesocket(VsSock);
+  VsConn := False; VsClient := 0;
+  For I := 0 To MaxNd - 1 Do
+    If Nds^[I].Vb Then Nds^[I].Conn := False;
+End;
+
+{ transport d'essai : la requete et ses tampons par TCP }
+Function VsTst : Boolean;
+Var A : Array[0..15] Of Byte; S, N, I, P, Nb : LongInt; Ok : Boolean;
+    BA, BN : Array[0..7] Of LongInt;
+Begin
+  VsTst := False;
+  If Not VsConn Then
+  Begin
+    S := WS_socket(2, 1, 6);
+    If S < 0 Then Exit;
+    SkPrc[S - SockBase] := 0;
+    FillMem(LongInt(@A[0]), 16, 0);
+    A[0] := 2; A[2] := (VsTstPort Shr 8) And 255;
+    A[3] := VsTstPort And 255;
+    MemL[0:LongInt(@A[4])] := VsTstIp;
+    If WS_connect(S, LongInt(@A[0]), 16) <> 0 Then
+    Begin
+      WS_closesocket(S);
+      KLog('VirtualBox : simulateur injoignable (' + IpStr(VsTstIp) +
+           ':' + IntStr(VsTstPort) + ')');
+      Exit;
+    End;
+    VsSock := S; VsConn := True;
+  End;
+  N := MemL[0:VsReq];
+  Nb := 0;
+  If MemL[0:VsReq + 8] = 62 Then
+    For I := 0 To MemL[0:VsReq + 40] - 1 Do
+    Begin
+      P := VsReq + 44 + I * 12;
+      If (MemL[0:P] >= 4) And (MemL[0:P] <= 6) And (Nb < 8) Then
+      Begin
+        BA[Nb] := MemL[0:P + 8]; BN[Nb] := MemL[0:P + 4];
+        If BA[Nb] = 0 Then BN[Nb] := 0;
+        Inc(Nb);
+      End;
+    End;
+  Ok := VsSend(LongInt(@N), 4) And VsSend(VsReq, N);
+  For I := 0 To Nb - 1 Do
+    If Ok Then Ok := VsSend(BA[I], BN[I]);
+  If Ok Then Ok := SmbRecvAll(VsSock, VsReq, N);
+  For I := 0 To Nb - 1 Do
+    If Ok Then Ok := SmbRecvAll(VsSock, BA[I], BN[I]);
+  If Not Ok Then
+  Begin
+    VsLost;
+    Exit;
+  End;
+  VsTst := True;
+End;
+
+{ Envoyer la requete preparee : code IPRT (celui du VMMDev, puis celui
+  de la fonction du service) ; -2900 : pas d'hote }
+Function VsXmit : LongInt;
+Var R, T, Typ, P, A : LongInt;
+Begin
+  VsXmit := -2900;
+  Typ := MemL[0:VsReq + 8];
+  If VsTstIp <> 0 Then
+  Begin
+    If Not VsTst Then Exit;
+  End
+  Else
+  Begin
+    If (VbPort = 0) Or VsDead Then Exit;
+    P := VbPort; A := VsReq;
+    asm
+      mov edx,P
+      mov eax,A
+      out dx,eax
+    end;
+    If MemL[0:VsReq + 12] = 2903 Then
+    Begin
+      { reponse differee : l'hote pose le drapeau DONE }
+      T := Ticks;
+      While (MemL[0:VsReq + 24] And 1) = 0 Do
+      Begin
+        If CurT = 0 Then KYield Else KSleep(1);
+        If Ticks - T > 120000 Then
+        Begin
+          { le bloc reste a l'hote : ne plus s'en servir }
+          KLog('VirtualBox : requete HGCM sans reponse');
+          VsDead := True;
+          VsXmit := -40;
+          Exit;
+        End;
+      End;
+    End;
+  End;
+  R := MemL[0:VsReq + 12];
+  If R = 2903 Then R := 0;
+  If (R >= 0) And (Typ >= 60) And (Typ <= 62) Then R := MemL[0:VsReq + 28];
+  VsXmit := R;
+End;
+
+{ code IPRT -> erreur Win32 }
+Function VsErr(R : LongInt) : LongInt;
+Begin
+  If R >= 0 Then
+  Begin
+    VsErr := 0;
+    Exit;
+  End;
+  Case R Of
+    -102, -78 : VsErr := 2;
+    -103, -126, -20 : VsErr := 3;
+    -10, -38, -127, -113 : VsErr := 5;
+    -105 : VsErr := 183;
+    -114 : VsErr := 32;
+    -104, -58, -120 : VsErr := 123;
+    -125 : VsErr := 145;
+    -152, -128 : VsErr := 112;
+    -2900, -40 : VsErr := 1231;
+  Else
+    VsErr := 59;
+  End;
+End;
+
+{ Service VBoxSharedFolders : 0 ou erreur Win32 }
+Function VsSvc : LongInt;
+Var R, I : LongInt; S : String;
+Begin
+  VsSvc := 0;
+  VsBufs;
+  If VsClient <> 0 Then Exit;
+  VsSvc := 1231;
+  If (VsTstIp = 0) And (VbPort = 0) Then
+  Begin
+    KLog('VirtualBox : pas de VMMDev (PCI 80EE:CAFE)');
+    Exit;
+  End;
+  VsNew(60, 168);
+  MemL[0:VsReq + 32] := 2;                       { LOCALHOST_EXISTING }
+  S := 'VBoxSharedFolders';
+  For I := 1 To Length(S) Do Mem[0:VsReq + 35 + I] := Ord(S[I]);
+  R := VsXmit;
+  If R < 0 Then
+  Begin
+    KLog('VirtualBox : service VBoxSharedFolders refuse (' +
+         IntStr(R) + ')');
+    Exit;
+  End;
+  VsClient := MemL[0:VsReq + 164];
+  If VsClient = 0 Then VsClient := -1;
+  KLog('VirtualBox : VBoxSharedFolders, client ' + IntStr(VsClient));
+  VsSvc := 0;
+End;
+
+{ MAP_FOLDER du dossier partage du lecteur N : 0 ou erreur Win32 }
+Function VsMap(N : LongInt) : LongInt;
+Var R, L : LongInt;
+Begin
+  R := VsSvc;
+  VsMap := R;
+  If R <> 0 Then Exit;
+  L := VsStr(VsS1, Nds^[N].Share);
+  VsBegin(17, 4);
+  VsP(5, L, VsS1);
+  VsP32(0);                                      { racine rendue }
+  VsP32($5C);                                    { separateur \ }
+  VsP32(0);                                      { noms sans casse }
+  R := VsXmit;
+  If R < 0 Then
+  Begin
+    KLog('VirtualBox : dossier partage ' + Nds^[N].Share + ' refuse (' +
+         IntStr(R) + ')');
+    If (R = -2900) Or (R = -40) Then VsMap := 1231 Else VsMap := 67;
+    Exit;
+  End;
+  Nds^[N].Tree := VsPVal(1);
+  Nds^[N].Conn := True;
+  KLog('VirtualBox : \\VBOXSVR\' + Nds^[N].Share + ' connecte');
+  VsMap := 0;
+End;
+
+{ RTTIMESPEC (ns depuis 1970) en A -> heure DOS (par FILETIME) }
+Function VsDosTime(A : LongInt) : LongInt;
+Var W : Array[0..3] Of LongInt; R, I, C : LongInt;
+Const K : Array[0..3] Of LongInt = ($8000, $D53E, $B1DE, $019D);
+Begin
+  If MemL[0:A + 4] < 0 Then
+  Begin
+    VsDosTime := NtDosTime(0, 0);
+    Exit;
+  End;
+  W[0] := MemL[0:A] And $FFFF; W[1] := (MemL[0:A] Shr 16) And $FFFF;
+  W[2] := MemL[0:A + 4] And $FFFF;
+  W[3] := (MemL[0:A + 4] Shr 16) And $FFFF;
+  { / 100, puis + 116444736000000000 (1601 -> 1970) }
+  R := 0;
+  For I := 3 DownTo 0 Do
+  Begin
+    C := R * 65536 + W[I];
+    W[I] := C Div 100; R := C Mod 100;
+  End;
+  C := 0;
+  For I := 0 To 3 Do
+  Begin
+    C := C + W[I] + K[I];
+    W[I] := C And $FFFF; C := C Shr 16;
+  End;
+  VsDosTime := NtDosTime(W[0] Or (W[1] Shl 16), W[2] Or (W[3] Shl 16));
+End;
+
+{ SHFLFSOBJINFO en A -> VsAttr, VsSize, VsTime }
+Procedure VsObj(A : LongInt);
+Var M : LongInt;
+Begin
+  VsSize := MemL[0:A];
+  If (MemL[0:A + 4] <> 0) Or (VsSize < 0) Then VsSize := $7FFFFFFF;
+  VsTime := VsDosTime(A + 24);                   { modification }
+  M := MemL[0:A + 48];
+  VsAttr := (M Shr 16) And $27;
+  If (M And $F000) = $4000 Then
+  Begin
+    VsAttr := (VsAttr Or $10) And Not 1;
+    VsSize := 0;
+  End
+  { hote Unix : aucun droit d'ecriture = lecture seule }
+  Else If ((M And $1FF) <> 0) And ((M And $92) = 0) Then
+    VsAttr := VsAttr Or 1;
+End;
+
+{ CREATE de \Rel : code IPRT ; VsLo/VsHi (-1 : rien d'ouvert), VsRes
+  (1 chemin, 2 fichier introuvable, 3 existe, 4 cree, 5 remplace) }
+Function VsCreate(N : LongInt; Rel : String; Flags, Mode : LongInt)
+  : LongInt;
+Var R, L : LongInt;
+Begin
+  FillMem(VsPrm, 108, 0);
+  MemL[0:VsPrm] := -1; MemL[0:VsPrm + 4] := -1;
+  MemL[0:VsPrm + 12] := Flags; MemL[0:VsPrm + 64] := Mode;
+  L := VsStr(VsS1, '\' + Rel);
+  VsBegin(3, 3);
+  VsP32(Nds^[N].Tree);
+  VsP(5, L, VsS1);
+  VsP(4, 108, VsPrm);
+  R := VsXmit;
+  VsLo := MemL[0:VsPrm]; VsHi := MemL[0:VsPrm + 4];
+  VsRes := MemL[0:VsPrm + 8];
+  If R < 0 Then
+  Begin
+    VsLo := -1; VsHi := -1; VsRes := 0;
+  End
+  Else VsObj(VsPrm + 16);
+  VsCreate := R;
+End;
+
+Function VsOpened : Boolean;
+Begin
+  VsOpened := Not ((VsLo = -1) And (VsHi = -1));
+End;
+
+Procedure VsClose(N, Lo, Hi : LongInt);
+Begin
+  VsBegin(4, 2);
+  VsP32(Nds^[N].Tree);
+  VsP(2, Lo, Hi);
+  VsXmit;
+End;
+
+{ Consulter \Rel (sans l'ouvrir) : True s'il existe ; VsAttr... }
+Function VsLook(N : LongInt; Rel : String) : Boolean;
+Begin
+  VsLook := (VsCreate(N, Rel, $101, 0) >= 0) And (VsRes = 3);
+  If VsOpened Then VsClose(N, VsLo, VsHi);
+End;
+
+{ INFORMATION (Flags) sur l'objet ouvert, Cb octets en VsPrm }
+Function VsInfo(N, Lo, Hi, Flags, Cb : LongInt) : LongInt;
+Begin
+  VsBegin(9, 5);
+  VsP32(Nds^[N].Tree);
+  VsP(2, Lo, Hi);
+  VsP32(Flags);
+  VsP32(Cb);
+  VsP(4, Cb, VsPrm);
+  VsInfo := VsXmit;
+End;
+
+{ Contenu du dossier Rel en cache (LIST : SHFLDIRINFO) }
+Function VsList(N, V : LongInt; Rel : String) : Boolean;
+Var R, E, P, I, Cnt, Got, NSz, Lo, Hi, G, SL : LongInt;
+    Nm, Sh : String;
+Begin
+  VsList := False;
+  R := VsCreate(N, Rel, $1104, 0);
+  If (R < 0) Or Not VsOpened Then Exit;
+  Lo := VsLo; Hi := VsHi;
+  SmbCN := 0; P := 0; G := 0;
+  Repeat
+    VsBegin(8, 8);
+    VsP32(Nds^[N].Tree);
+    VsP(2, Lo, Hi);
+    VsP32(0);
+    VsP32(VsDatSz);
+    VsP(5, 0, 0);                                { pas de filtre }
+    VsP(6, VsDatSz, VsDat);
+    VsP32(0);
+    VsP32(0);
+    R := VsXmit;
+    If R < 0 Then Break;
+    Got := Min(VsPVal(3), VsDatSz);
+    Cnt := VsPVal(7);
+    If Cnt <= 0 Then Break;
+    E := VsDat;
+    For I := 1 To Cnt Do
+    Begin
+      If E + 126 > VsDat + Got Then Break;
+      NSz := MemW[0:E + 122];
+      Nm := VsName(E + 126, MemW[0:E + 124] Div 2);
+      If (Nm <> '') And (Nm <> '.') And (Nm <> '..') And
+         (SmbCN < SmbCMax) And (P + 600 < SmbCSize) Then
+      Begin
+        VsObj(E);
+        SL := MemW[0:E + 92];
+        If (SL > 0) And (SL <= 12) Then Sh := UpStr(VsName(E + 94, SL))
+        Else Sh := NtShort(Nm);
+        MemL[0:SmbCIdx + SmbCN * 4] := P;
+        MemL[0:SmbCBuf + P] := VsAttr;
+        MemL[0:SmbCBuf + P + 4] := VsSize;
+        MemL[0:SmbCBuf + P + 8] := VsTime;
+        P := P + 12;
+        Mem[0:SmbCBuf + P] := Length(Nm);
+        MoveMem(LongInt(@Nm[1]), SmbCBuf + P + 1, Length(Nm));
+        P := P + 1 + Length(Nm);
+        Mem[0:SmbCBuf + P] := Length(Sh);
+        MoveMem(LongInt(@Sh[1]), SmbCBuf + P + 1, Length(Sh));
+        P := P + 1 + Length(Sh);
+        Inc(SmbCN);
+      End;
+      E := E + 126 + NSz;
+    End;
+    Inc(G);
+  Until G > 1000;
+  VsClose(N, Lo, Hi);
+  SmbCVol := V; SmbCRel := UpStr(Rel); SmbCT := Ticks;
+  VsList := (R >= 0) Or (R = -201);
+End;
+
+{ Ouvrir ou creer (Disp de CreateFile) : indice de fichier ou -1 }
+Function VsOpen(N, V, F : LongInt; Rel : String; Wr : Boolean;
+                Disp : LongInt; Var Err : LongInt) : LongInt;
+Var Fl, R : LongInt;
+Begin
+  VsOpen := -1;
+  Case Disp Of
+    1 : Fl := $10;                               { CREATE_NEW }
+    2 : Fl := $30;                               { CREATE_ALWAYS }
+    4 : Fl := 0;                                 { OPEN_ALWAYS }
+    5 : Fl := $130;                              { TRUNCATE_EXISTING }
+  Else
+    Fl := $100;                                  { OPEN_EXISTING }
+  End;
+  Fl := Fl Or $1000;
+  If Wr Or (Disp = 1) Or (Disp = 2) Or (Disp = 5) Then Fl := Fl Or $2000;
+  R := VsCreate(N, Rel, Fl, $81A4 Or ($20 Shl 16));
+  If (R >= 0) And Not VsOpened Then
+  Begin
+    Case VsRes Of
+      1 : R := -103;
+      3 : R := -105;
+    Else
+      R := -102;
+    End;
+  End;
+  If R < 0 Then
+  Begin
+    Err := VsErr(R);
+    If (R = -105) And (Disp = 1) Then Err := 80;
+    Exit;
+  End;
+  If (VsAttr And $10) <> 0 Then
+  Begin
+    VsClose(N, VsLo, VsHi);
+    Err := 5;
+    Exit;
+  End;
+  FoUsed[F] := True;
+  FoVol[F] := V; FoSize[F] := VsSize; FoTime[F] := VsTime;
+  FoSetT[F] := 0;
+  FoClus[F] := VsLo; FoDir[F] := VsHi; FoIdx[F] := 0; FoCClus[F] := 0;
+  FoCIdx[F] := -1;
+  FoDirty[F] := (VsRes = 4) Or (VsRes = 5);
+  If VsRes <> 3 Then SmbInval;
+  Err := 0;
+  VsOpen := F;
+End;
+
+{ Lire (Wr faux) ou ecrire N0 octets a Pos0 ; octets traites }
+Function VsRw(N, F, Pos0, N0, A : LongInt; Wr : Boolean) : LongInt;
+Var Done, C, K, R : LongInt;
+Begin
+  Done := 0;
+  While Done < N0 Do
+  Begin
+    C := Min(N0 - Done, VsDatSz);
+    If Wr Then MoveMem(A + Done, VsDat, C);
+    VsBegin(5 + Ord(Wr), 5);
+    VsP32(Nds^[N].Tree);
+    VsP(2, FoClus[F], FoDir[F]);
+    VsP(2, Pos0 + Done, 0);
+    VsP32(C);
+    VsP(6 - Ord(Wr), C, VsDat);
+    R := VsXmit;
+    If R < 0 Then
+    Begin
+      FatIoErr := True;
+      Break;
+    End;
+    K := Min(VsPVal(3), C);
+    If K <= 0 Then Break;
+    If Not Wr Then MoveMem(VsDat, A + Done, K);
+    Done := Done + K;
+    If K < C Then Break;
+  End;
+  VsRw := Done;
+End;
+
+{ Taille du fichier ouvert F }
+Function VsSetSize(N, F, NewSize : LongInt) : Boolean;
+Begin
+  FillMem(VsPrm, 92, 0);
+  MemL[0:VsPrm] := NewSize;
+  VsSetSize := VsInfo(N, FoClus[F], FoDir[F], 5, 92) >= 0;
+End;
+
+{ Supprimer, creer un dossier, renommer : 0 ou erreur Win32 }
+Function VsRemove(N : LongInt; Rel : String; Dir : Boolean) : LongInt;
+Var L : LongInt;
+Begin
+  If Not VsLook(N, Rel) Then
+  Begin
+    If Dir Or (VsRes = 1) Then VsRemove := 3 Else VsRemove := 2;
+    Exit;
+  End;
+  If Dir <> ((VsAttr And $10) <> 0) Then
+  Begin
+    If Dir Then VsRemove := 267 Else VsRemove := 5;
+    Exit;
+  End;
+  L := VsStr(VsS1, '\' + Rel);
+  VsBegin(11, 3);
+  VsP32(Nds^[N].Tree);
+  VsP(5, L, VsS1);
+  VsP32(1 + Ord(Dir));
+  VsRemove := VsErr(VsXmit);
+End;
+
+Function VsMkDir(N : LongInt; Rel : String) : LongInt;
+Var R : LongInt;
+Begin
+  R := VsCreate(N, Rel, $1014, $41FF Or ($10 Shl 16));
+  If VsOpened Then VsClose(N, VsLo, VsHi);
+  If R < 0 Then VsMkDir := VsErr(R)
+  Else If VsRes = 4 Then VsMkDir := 0
+  Else If VsRes = 1 Then VsMkDir := 3
+  Else If VsRes = 3 Then VsMkDir := 183
+  Else VsMkDir := 5;
+End;
+
+Function VsRename(N : LongInt; Src, Dst : String) : LongInt;
+Var L1, L2, D : LongInt;
+Begin
+  If Not VsLook(N, Src) Then
+  Begin
+    VsRename := 2;
+    Exit;
+  End;
+  D := Ord((VsAttr And $10) <> 0);
+  { Windows : la destination ne doit pas exister (sauf autre casse) }
+  If (UpStr(Src) <> UpStr(Dst)) And VsLook(N, Dst) Then
+  Begin
+    VsRename := 183;
+    Exit;
+  End;
+  L1 := VsStr(VsS1, '\' + Src);
+  L2 := VsStr(VsS2, '\' + Dst);
+  VsBegin(14, 4);
+  VsP32(Nds^[N].Tree);
+  VsP(5, L1, VsS1);
+  VsP(5, L2, VsS2);
+  VsP32(1 + D);
+  VsRename := VsErr(VsXmit);
+End;
+
+{ Espace du dossier partage (INFORMATION, SHFL_INFO_VOLUME) : octets
+  (64 bits) -> unites d'allocation de 2^K octets }
+Function VsCl(A, K : LongInt) : LongInt;
+Var R : LongInt;
+Begin
+  R := ((MemL[0:A] Shr K) And ($7FFFFFFF Shr (K - 1))) Or
+       (MemL[0:A + 4] Shl (32 - K));
+  If ((MemL[0:A + 4] Shr K) <> 0) Or (R < 0) Then R := $7FFFFFFF;
+  VsCl := R;
+End;
+
+Procedure VsSpace(N, V : LongInt);
+Var Lo, Hi, Bpu, K, U : LongInt;
+Begin
+  If (VsCreate(N, '', $1104, 0) < 0) Or Not VsOpened Then Exit;
+  Lo := VsLo; Hi := VsHi;
+  FillMem(VsPrm, 40, 0);
+  If VsInfo(N, Lo, Hi, $10, 40) >= 0 Then
+  Begin
+    Bpu := MemL[0:VsPrm + 16];
+    K := 12;
+    For U := 9 To 16 Do
+      If Bpu = 1 Shl U Then K := U;
+    VolSpc[V] := (1 Shl K) Div 512;
+    VolClus[V] := VsCl(VsPrm, K);
+    VolFree[V] := VsCl(VsPrm + 8, K);
+    Nds^[N].SpcT := Ticks;
+  End;
+  VsClose(N, Lo, Hi);
+End;
+
 { ---- operations des volumes (appelees par FatPathInfo, FatOpen...) ---- }
 
 { Ff* de Path (chemin complet du volume V) ; False s'il n'existe pas }
@@ -73630,20 +74303,27 @@ Begin
     Exit;
   End;
   SmbEnter;
-  If NdEnsure(N) Then
+  If NdEnsure(N) And Nds^[N].Vb Then
   Begin
-    St := SmbCreate(N, Rel, $80, 0, 1, 0);
-    If St = 0 Then
+    If VsLook(N, Rel) Then
     Begin
-      FfName := Copy(Rel, Length(Dir) + 2, 255);
-      If Length(Dir) = 0 Then FfName := Rel;
-      FfShort := NtShort(FfName);
-      FfAttr := ScAttr And $37; FfSize := ScSize; FfTime := ScTime;
-      If (FfAttr And $10) <> 0 Then FfSize := 0;
-      FfClus := 0; FfDirClus := -1; FfIdx := -1; FfNEnt := 1;
-      SmbClose(N);
-      SmbResolve := True;
-    End;
+      ScAttr := VsAttr; ScSize := VsSize; ScTime := VsTime;
+      St := 0;
+    End
+    Else St := 1;
+  End
+  Else If Nds^[N].Conn Then St := SmbCreate(N, Rel, $80, 0, 1, 0)
+  Else St := 1;
+  If St = 0 Then
+  Begin
+    FfName := Copy(Rel, Length(Dir) + 2, 255);
+    If Length(Dir) = 0 Then FfName := Rel;
+    FfShort := NtShort(FfName);
+    FfAttr := ScAttr And $37; FfSize := ScSize; FfTime := ScTime;
+    If (FfAttr And $10) <> 0 Then FfSize := 0;
+    FfClus := 0; FfDirClus := -1; FfIdx := -1; FfNEnt := 1;
+    If Not Nds^[N].Vb Then SmbClose(N);
+    SmbResolve := True;
   End;
   SmbLeave;
 End;
@@ -73661,7 +74341,10 @@ Begin
           ((Idx > 0) Or (Ticks - SmbCT < 2000))) Then
   Begin
     SmbEnter;
-    Ok := NdEnsure(N) And NdList(N, V, Rel);
+    Ok := NdEnsure(N);
+    If Ok Then
+      If Nds^[N].Vb Then Ok := VsList(N, V, Rel)
+      Else Ok := NdList(N, V, Rel);
     SmbLeave;
     If Not Ok Then
     Begin
@@ -73722,6 +74405,12 @@ Begin
     SmbLeave;
     Exit;
   End;
+  If Nds^[N].Vb Then
+  Begin
+    NetOpen := VsOpen(N, V, F, Rel, Wr, Disp, Err);
+    SmbLeave;
+    Exit;
+  End;
   St := SmbCreate(N, Rel, Acc, $80, D, $40);
   { lecture seule sur le serveur : ouvrir en lecture }
   If (St = LongInt($C0000022)) And Not Wr And (D = 1) Then
@@ -73760,6 +74449,11 @@ Begin
   If Pos0 + N0 > FoSize[F] Then N0 := FoSize[F] - Pos0;
   Done := 0;
   SmbEnter;
+  If Nds^[N].Vb Then
+  Begin
+    If NdEnsure(N) Then Done := VsRw(N, F, Pos0, N0, Dst, False);
+    N0 := 0;
+  End;
   While Done < N0 Do
   Begin
     C := Min(N0 - Done, Nds^[N].MaxRd);
@@ -73793,6 +74487,16 @@ Begin
   If N < 0 Then Exit;
   Done := 0;
   SmbEnter;
+  If Nds^[N].Vb Then
+  Begin
+    If NdEnsure(N) Then Done := VsRw(N, F, Pos0, N0, Src, True);
+    If (Done = 0) And (N0 > 0) Then
+    Begin
+      SmbLeave;
+      Exit;
+    End;
+    N0 := 0;
+  End;
   While Done < N0 Do
   Begin
     C := Min(N0 - Done, Nds^[N].MaxWr);
@@ -73833,8 +74537,12 @@ Begin
   If N < 0 Then Exit;
   Q[0] := NewSize; Q[1] := 0;
   SmbEnter;
-  NetFid(F);
-  NetSetSize := SmbSetInfo(N, 20, LongInt(@Q[0]), 8) = 0;
+  If Nds^[N].Vb Then NetSetSize := NdEnsure(N) And VsSetSize(N, F, NewSize)
+  Else
+  Begin
+    NetFid(F);
+    NetSetSize := SmbSetInfo(N, 20, LongInt(@Q[0]), 8) = 0;
+  End;
   SmbLeave;
   FoSize[F] := NewSize;
   FoDirty[F] := True;
@@ -73846,7 +74554,8 @@ Begin
   N := NdOfVol(FoVol[F]);
   If N < 0 Then Exit;
   SmbEnter;
-  If Nds^[N].Conn Then
+  If Nds^[N].Conn And Nds^[N].Vb Then VsClose(N, FoClus[F], FoDir[F])
+  Else If Nds^[N].Conn Then
   Begin
     NetFid(F);
     SmbClose(N);
@@ -73865,7 +74574,9 @@ Begin
   If (N < 0) Or (NetRel(Path) = '') Then Exit;
   If Dir Then Opt := 1 Else Opt := $40;
   SmbEnter;
-  If NdEnsure(N) Then
+  If NdEnsure(N) And Nds^[N].Vb Then
+    NetRemove := VsRemove(N, NetRel(Path), Dir)
+  Else If Nds^[N].Conn Then
   Begin
     St := SmbCreate(N, NetRel(Path), $10080, 0, 1, Opt);
     If St = 0 Then
@@ -73889,7 +74600,9 @@ Begin
   N := NdOfVol(V);
   If N < 0 Then Exit;
   SmbEnter;
-  If NdEnsure(N) Then
+  If NdEnsure(N) And Nds^[N].Vb Then
+    NetMkDir := VsMkDir(N, NetRelOrig(Path, Orig))
+  Else If Nds^[N].Conn Then
   Begin
     St := SmbCreate(N, NetRelOrig(Path, Orig), $100081, $10, 2, 1);
     If St = 0 Then SmbClose(N);
@@ -73912,7 +74625,9 @@ Begin
   K := SmbUni(LongInt(@I[20]), R);
   MemL[0:LongInt(@I[16])] := K;
   SmbEnter;
-  If NdEnsure(N) Then
+  If NdEnsure(N) And Nds^[N].Vb Then
+    NetRename := VsRename(N, NetRel(Src), R)
+  Else If Nds^[N].Conn Then
   Begin
     St := SmbCreate(N, NetRel(Src), $110080, 0, 1, 0);
     If St = 0 Then
@@ -73935,7 +74650,8 @@ Begin
   If (N >= 0) And ((VolClus[V] = 0) Or (Ticks - Nds^[N].SpcT > 5000)) Then
   Begin
     SmbEnter;
-    If NdEnsure(N) Then
+    If NdEnsure(N) And Nds^[N].Vb Then VsSpace(N, V)
+    Else If Nds^[N].Conn Then
     Begin
       St := SmbCreate(N, '', $100081, 0, 1, 1);
       If St = 0 Then
@@ -74015,7 +74731,9 @@ Begin
   U := Nds^[N].User;
   If Nds^[N].Dom <> '' Then U := Nds^[N].Dom + '\' + U;
   RegSetStrK(1, P, 'UserName', U);
-  RegSetStrK(1, P, 'ProviderName', 'Microsoft Windows Network');
+  If Nds^[N].Vb Then
+    RegSetStrK(1, P, 'ProviderName', 'VirtualBox Shared Folders')
+  Else RegSetStrK(1, P, 'ProviderName', 'Microsoft Windows Network');
   RegSetStrK(1, P, 'PasdowsHash', HexOf(NdKeys + N * 32, 16));
   K := RegWalk(1, P, True);
   D := 1;
@@ -74075,6 +74793,8 @@ Begin
     User := Copy(User, P + 1, 63);
   End;
   Nds^[N].User := User;
+  { \\VBOXSVR\nom : dossier partage de VirtualBox }
+  Nds^[N].Vb := UpStr(Nds^[N].Server) = 'VBOXSVR';
   VolType[V] := NetT; VolLetter[V] := Ord(Ch); VolStart[V] := N;
   VolDisk[V] := -1; VolSpc[V] := 8; VolClus[V] := 0; VolFree[V] := 0;
   VolSecs[V] := 0; VolFsDirty[V] := False;
@@ -74117,7 +74837,13 @@ Begin
     Exit;
   End;
   NtHash(Pass, NdKeys + N * 32);
-  If NicBase = 0 Then E := 1222                 { ERROR_NO_NETWORK }
+  If Nds^[N].Vb Then
+  Begin
+    SmbEnter;
+    E := VsMap(N);
+    SmbLeave;
+  End
+  Else If NicBase = 0 Then E := 1222            { ERROR_NO_NETWORK }
   Else
   Begin
     SmbEnter;
@@ -74155,7 +74881,14 @@ Begin
       FoUsed[F] := False;
     End;
   SmbEnter;
-  If Nds^[N].Conn Then
+  If Nds^[N].Conn And Nds^[N].Vb Then
+  Begin
+    { UNMAP_FOLDER }
+    VsBegin(13, 1);
+    VsP32(Nds^[N].Tree);
+    VsXmit;
+  End
+  Else If Nds^[N].Conn Then
   Begin
     { fin propre : TREE_DISCONNECT et LOGOFF }
     SmbHdr(N, 4); MemW[0:SmbTx + 68] := 4; SmbCall(N, 4);
@@ -74533,6 +75266,8 @@ Var
   MdPath, MdUser, MdPass : String;
   MdField : LongInt;              { 1 chemin, 2 utilisateur, 3 mot de passe }
   MdRecon, MdDisc : Boolean;
+  MdVb : Boolean;                 { dossier partage de VirtualBox }
+  MdShare : String;
   MdSel : LongInt;                      { Deconnecter : volume choisi }
 
 Function MapTitle : String;
@@ -74616,12 +75351,12 @@ Begin
   Begin
     MdLet := FirstFreeLetter;
     If MdLet = #0 Then Exit;
-    MdPath := '\\'; MdUser := ''; MdPass := '';
-    MdField := 1; MdRecon := True;
-    H := 236;
+    MdPath := '\\'; MdUser := ''; MdPass := ''; MdShare := '';
+    MdField := 1; MdRecon := True; MdVb := False;
+    H := 264;
   End;
-  MapW := KCreate(ikMapDrv, MapTitle, icNetDrv, Max(0, (ScrW - 440) Div 2),
-                  Max(0, (TaskY - H) Div 2), 440, H,
+  MapW := KCreate(ikMapDrv, MapTitle, icNetDrv, Max(0, (ScrW - 470) Div 2),
+                  Max(0, (TaskY - H) Div 2), 470, H,
                   WS_POPUP Or WS_CAPTION Or WS_SYSMENU, WS_EX_DLGMODALFRAME);
   If MapW < 0 Then Exit;
   ShowW(MapW, True, True);
@@ -74634,12 +75369,12 @@ Procedure MapField(W, I : LongInt; Var X1, Y1, X2, Y2 : LongInt);
 Var CX1, CY1, CX2, CY2 : LongInt;
 Begin
   KClient(W, CX1, CY1, CX2, CY2);
-  X1 := CX1 + 166; Y1 := CY1 + 12 + I * 30; Y2 := Y1 + 21;
+  X1 := CX1 + 166; Y1 := CY1 + 40 + I * 30; Y2 := Y1 + 21;
   If I = 0 Then X2 := X1 + 70 Else X2 := CX2 - 14;
 End;
 
 Procedure PaintMapDrv(W : LongInt);
-Var X1, Y1, X2, Y2, FX1, FY1, FX2, FY2, I, V, N, BX1, BY1, BX2, BY2
+Var X1, Y1, X2, Y2, FX1, FY1, FX2, FY2, I, V, N, BX1, BY1, BX2, BY2, C
     : LongInt;
     T : String;
 Begin
@@ -74675,26 +75410,45 @@ Begin
   Else
   Begin
     PaintIcon(icNetDrv, X1 + 12, Y1 + 12, 32);
-    OutTxt(X1 + 56, Y1 + 15, L('Lecteur :', 'Drive:', 'Laufwerk:',
+    { type : reseau (SMB) ou dossier partage de VirtualBox }
+    OutTxt(X1 + 56, Y1 + 15, L('Connexion :', 'Connection:',
+           'Verbindung:', 'Connessione:', 'Conexi'#162'n:'), cBlack);
+    RadioButton(X1 + 166, Y1 + 14, L('R'#130'seau', 'Network', 'Netzwerk',
+                'Rete', 'Red'), Not MdVb);
+    RadioButton(X1 + 276, Y1 + 14, 'VirtualBox', MdVb);
+    OutTxt(X1 + 56, Y1 + 43, L('Lecteur :', 'Drive:', 'Laufwerk:',
            'Unit'#133':', 'Unidad:'), cBlack);
-    OutTxt(X1 + 56, Y1 + 45, L('Chemin :', 'Path:', 'Pfad:', 'Percorso:',
-           'Ruta:'), cBlack);
-    OutTxt(X1 + 12, Y1 + 75, L('Nom d''utilisateur :', 'User name:',
-           'Benutzername:', 'Nome utente:', 'Usuario:'), cBlack);
-    OutTxt(X1 + 12, Y1 + 105, L('Mot de passe :', 'Password:',
-           'Kennwort:', 'Password:', 'Contrase'#164'a:'), cBlack);
+    If MdVb Then
+    Begin
+      OutTxt(X1 + 12, Y1 + 73, L('Dossier partag'#130' :', 'Shared ' +
+             'folder:', 'Freigabeordner:', 'Cartella condivisa:',
+             'Carpeta compartida:'), cBlack);
+      C := cGray;
+    End
+    Else
+    Begin
+      OutTxt(X1 + 56, Y1 + 73, L('Chemin :', 'Path:', 'Pfad:',
+             'Percorso:', 'Ruta:'), cBlack);
+      C := cBlack;
+    End;
+    OutTxt(X1 + 12, Y1 + 103, L('Nom d''utilisateur :', 'User name:',
+           'Benutzername:', 'Nome utente:', 'Usuario:'), C);
+    OutTxt(X1 + 12, Y1 + 133, L('Mot de passe :', 'Password:',
+           'Kennwort:', 'Password:', 'Contrase'#164'a:'), C);
     For I := 0 To 3 Do
     Begin
       MapField(W, I, FX1, FY1, FX2, FY2);
-      Sunken(FX1, FY1, FX2, FY2, cWhite);
+      If MdVb And (I >= 2) Then Sunken(FX1, FY1, FX2, FY2, cSilver)
+      Else Sunken(FX1, FY1, FX2, FY2, cWhite);
       Case I Of
         0 : T := MdLet + ':';
-        1 : T := MdPath;
+        1 : If MdVb Then T := MdShare Else T := MdPath;
         2 : T := MdUser;
       Else
         T := '';
         For N := 1 To Length(MdPass) Do T := T + '*';
       End;
+      If MdVb And (I >= 2) Then T := '';
       { fin du texte si trop long }
       While (T <> '') And (TextW(T) > FX2 - FX1 - 10) Do Delete(T, 1, 1);
       OutTxt(FX1 + 4, FY1 + 3, T, cBlack);
@@ -74708,11 +75462,17 @@ Begin
       Else If (MdField = I) And (W = ActiveWin) Then
         VLine(FX1 + 5 + TextW(T), FY1 + 3, FY2 - 3, cBlack);
     End;
-    OutTxt(X1 + 166, Y1 + 132, L('(DOMAINE\nom ; vide : invit'#130')',
-           '(DOMAIN\name; empty: guest)', '(DOM'#132'NE\Name; leer: Gast)',
-           '(DOMINIO\nome; vuoto: ospite)', '(DOMINIO\nombre; vac'#161'o: ' +
-           'invitado)'), cGray);
-    CheckBox(X1 + 12, Y1 + 154, L('Se reconnecter '#133' l''ouverture de ' +
+    If MdVb Then
+      OutTxt(X1 + 166, Y1 + 160, L('(nom dans VirtualBox, ex. : BACKUP)',
+             '(name in VirtualBox, e.g. BACKUP)', '(Name in VirtualBox, ' +
+             'z. B. BACKUP)', '(nome in VirtualBox, es. BACKUP)',
+             '(nombre en VirtualBox, p. ej. BACKUP)'), cGray)
+    Else
+      OutTxt(X1 + 166, Y1 + 160, L('(DOMAINE\nom ; vide : invit'#130')',
+             '(DOMAIN\name; empty: guest)', '(DOM'#132'NE\Name; leer: ' +
+             'Gast)', '(DOMINIO\nome; vuoto: ospite)', '(DOMINIO\nombre; ' +
+             'vac'#161'o: invitado)'), cGray);
+    CheckBox(X1 + 12, Y1 + 182, L('Se reconnecter '#133' l''ouverture de ' +
              'session', 'Reconnect at logon', 'Verbindung beim Anmelden ' +
              'wiederherstellen', 'Riconnetti all''accesso',
              'Volver a conectar al iniciar sesi'#162'n'), MdRecon);
@@ -74758,6 +75518,13 @@ Begin
            'utilis'#130'e.', 'The local device name is already in use.',
            'Laufwerksbuchstabe belegt.', 'Lettera gi'#133' in uso.',
            'La letra ya est'#160' en uso.');
+    1231 : NetErrText := L('Pas de dossiers partag'#130's : ce PC n''est ' +
+           'pas une machine virtuelle VirtualBox (VMMDev absent).',
+           'No shared folders: this PC is not a VirtualBox virtual ' +
+           'machine (no VMMDev).', 'Keine VirtualBox-Freigaben ' +
+           '(kein VMMDev).', 'Nessuna cartella condivisa di VirtualBox ' +
+           '(VMMDev assente).', 'No hay carpetas compartidas de ' +
+           'VirtualBox (sin VMMDev).');
     2401 : NetErrText := L('Des fichiers sont ouverts sur ce lecteur.',
            'There are open files on this drive.',
            'Es sind Dateien ge'#148'ffnet.', 'Ci sono file aperti.',
@@ -74769,7 +75536,7 @@ Begin
 End;
 
 Procedure MapApply(W : LongInt);
-Var E, V : LongInt; R : String; Ch : Char;
+Var E, V : LongInt; R, T : String; Ch : Char;
 Begin
   If MdDisc Then
   Begin
@@ -74784,7 +75551,24 @@ Begin
     Exit;
   End;
   R := Trim(MdPath);
-  If (Copy(R, 1, 2) <> '\\') Or (Length(R) < 5) Then
+  If MdVb Then
+  Begin
+    R := Trim(MdShare);
+    If Copy(UpStr(R), 1, 10) = '\\VBOXSVR\' Then Delete(R, 1, 10);
+    If (R = '') Or (Pos('\', R) > 0) Then
+    Begin
+      MsgBoxOpen(MapTitle, L('Tapez le nom du dossier partag'#130' donn'#130 +
+                 ' dans VirtualBox (par exemple BACKUP).', 'Type the name ' +
+                 'of the VirtualBox shared folder (for example BACKUP).',
+                 'Namen des VirtualBox-Ordners eingeben (z. B. BACKUP).',
+                 'Digitare il nome della cartella condivisa (es. BACKUP).',
+                 'Escriba el nombre de la carpeta compartida (p. ej. ' +
+                 'BACKUP).'), $30);
+      Exit;
+    End;
+    R := '\\VBOXSVR\' + R;
+  End
+  Else If (Copy(R, 1, 2) <> '\\') Or (Length(R) < 5) Then
   Begin
     MsgBoxOpen(MapTitle, L('Tapez un chemin de la forme ' +
                '\\serveur\partage.', 'Type a path such as \\server\share.',
@@ -74794,14 +75578,24 @@ Begin
     Exit;
   End;
   CursorSetShape(1);
-  E := NetMap(MdLet, R, Trim(MdUser), MdPass, MdRecon);
+  If MdVb Then E := NetMap(MdLet, R, '', '', MdRecon)
+  Else E := NetMap(MdLet, R, Trim(MdUser), MdPass, MdRecon);
   CursorSetShape(0);
   If E <> 0 Then
   Begin
+    T := NetErrText(E);
+    If (E = 67) And (UpStr(Copy(R, 1, 10)) = '\\VBOXSVR\') Then
+      T := L('Ce dossier partag'#130' n''existe pas dans la configuration ' +
+             'de la machine VirtualBox (Configuration, Dossiers ' +
+             'partag'#130's).', 'This shared folder is not defined in the ' +
+             'VirtualBox machine settings (Shared Folders).', 'Dieser ' +
+             'Ordner ist in VirtualBox nicht freigegeben.', 'Cartella ' +
+             'non definita in VirtualBox.', 'Carpeta no definida en ' +
+             'VirtualBox.');
     MsgBoxOpen(MapTitle, L('Impossible de se connecter '#133' ', 'Cannot ' +
                'connect to ', 'Keine Verbindung zu ', 'Impossibile ' +
                'connettersi a ', 'No se puede conectar a ') + R + '.||' +
-               NetErrText(E), $10);
+               T, $10);
     Exit;
   End;
   MapRes := 0;
@@ -74839,10 +75633,20 @@ Begin
     End
     Else
     Begin
+      { Reseau ou VirtualBox }
+      If InRect(X, Y, X1 + 164, Y1 + 12, X1 + 270, Y1 + 32) Or
+         InRect(X, Y, X1 + 274, Y1 + 12, X2 - 12, Y1 + 32) Then
+      Begin
+        MdVb := X >= X1 + 272;
+        MdField := 1;
+        KRepaint(W);
+        Exit;
+      End;
       For I := 0 To 3 Do
       Begin
         MapField(W, I, BX1, BY1, BX2, BY2);
-        If InRect(X, Y, BX1, BY1, BX2, BY2) Then
+        If InRect(X, Y, BX1, BY1, BX2, BY2) And Not (MdVb And (I >= 2))
+        Then
         Begin
           If I = 0 Then
             OpenMenu(0, mnNetLet, BX1, BY2 + 1, False)
@@ -74851,7 +75655,7 @@ Begin
           Exit;
         End;
       End;
-      If InRect(X, Y, X1 + 10, Y1 + 150, X2 - 20, Y1 + 170) Then
+      If InRect(X, Y, X1 + 10, Y1 + 178, X2 - 20, Y1 + 198) Then
       Begin
         MdRecon := Not MdRecon;
         KRepaint(W);
@@ -74905,7 +75709,8 @@ Begin
     End;
     $09 :
     Begin
-      If Not MdDisc Then
+      If MdVb Then MdField := 1
+      Else If Not MdDisc Then
       Begin
         If (KeyState[$10] And $80) <> 0 Then
           MdField := (MdField + 1) Mod 3 + 1
@@ -74935,8 +75740,9 @@ Begin
     End;
   End;
   If MdDisc Then Exit;
+  If MdVb Then MdField := 1;
   Case MdField Of
-    1 : S := MdPath;
+    1 : If MdVb Then S := MdShare Else S := MdPath;
     2 : S := MdUser;
   Else
     S := MdPass;
@@ -74949,7 +75755,7 @@ Begin
     S := S + Chr(Ch)
   Else Exit;
   Case MdField Of
-    1 : MdPath := S;
+    1 : If MdVb Then MdShare := S Else MdPath := S;
     2 : MdUser := S;
   Else
     MdPass := S;
@@ -74986,6 +75792,27 @@ Begin
     Else If (U = '/DELETE') Or (U = '/D') Then Del := True
     Else If Copy(U, 1, 12) = '/PERSISTENT:' Then
       Pers := Copy(U, 13, 1) <> 'N'
+    Else If Copy(U, 1, 10) = '/VBOXTEST:' Then
+    Begin
+      { transport d'essai des dossiers de VirtualBox : adresse:port }
+      T := Copy(T, 11, 127);
+      K := Pos(':', T);
+      VsTstIp := 0; VsTstPort := 0;
+      If (K > 1) And ParseIp(Copy(T, 1, K - 1), E) Then
+      Begin
+        VsTstIp := E;
+        Val(Copy(T, K + 1, 6), VsTstPort, E);
+      End;
+      SmbEnter;
+      If SmbInit Then VsLost;
+      SmbLeave;
+      If (Ch = #0) And (Rem = '') And (I = N - 1) Then
+      Begin
+        MsgBoxOpen('NET USE', 'VirtualBox : ' + IpStr(VsTstIp) + ':' +
+                   IntStr(VsTstPort), $40);
+        Exit;
+      End;
+    End
     Else Pw := T;
   End;
   If (Ch = #0) And (Rem = '') Then
