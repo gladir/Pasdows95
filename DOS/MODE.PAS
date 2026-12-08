@@ -10,6 +10,18 @@ Program Mode;
 {$R-}  { comme Turbo Pascal (WPC verifie les bornes par defaut) }
 Uses DOS{$IFDEF Windows},Windows{$ENDIF};
 
+{$IFDEF WPC}
+ { WPC n'a pas d'unite Windows : SystemParametersInfo de USER32 }
+Const
+ SPI_SETKEYBOARDSPEED=$000B;
+ SPI_SETKEYBOARDDELAY=$0017;
+ SPIF_SENDCHANGE=2;
+
+Function SystemParametersInfo(uiAction,uiParam:LongInt;pvParam:Pointer;
+                              fWinIni:LongInt):LongBool;stdcall;
+ External 'user32.dll' Name 'SystemParametersInfoA';
+{$ENDIF}
+
 Const
   { Registre par defaut pour les modes d'affichages texte de la Graphics Solution }
  RegMonoGS:Array[0..11]of Byte=($61,$50,$52,$0F,$19,$06,$19,$19,$02,$0D,$0B,$0C);
@@ -241,12 +253,14 @@ BEGIN
     Halt;
    End;
    {$IFDEF Windows}
-    SmallRate:=_Rate;
-    If Not SystemParametersInfo(SPI_GETKEYBOARDSPEED,0,@SmallRate,SPIF_SENDCHANGE)Then Begin
+    { SPI_SET... : la valeur passe dans uiParam (0 a 31 pour le taux,
+      0 a 3 pour le delai) ; SPI_GET... ne faisait que lire }
+    SmallRate:=_Rate-1;
+    If Not SystemParametersInfo(SPI_SETKEYBOARDSPEED,SmallRate,Nil,SPIF_SENDCHANGE)Then Begin
      WriteLn('Erreur pendant la fixation du taux de repetition');
     End;
     SmallDelay:=_Delay-1;
-    If Not SystemParametersInfo(SPI_GETKEYBOARDDELAY,0,@SmallDelay,SPIF_SENDCHANGE)Then Begin
+    If Not SystemParametersInfo(SPI_SETKEYBOARDDELAY,SmallDelay,Nil,SPIF_SENDCHANGE)Then Begin
      WriteLn('Erreur pendant la fixation du delai de repetition');
     End;
    {$ELSE}
