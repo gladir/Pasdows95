@@ -11644,6 +11644,11 @@ Begin
   Else EmitInstr('MOV DWORD PTR ' + Mem + ',EAX');
 End;
 
+{ GlvDefault : GenLoadVar n a trouve ni resultat de fonction, ni locale,
+  ni parametre (globale ou identificateur inconnu) }
+Var
+  GlvDefault : Boolean;
+
 Procedure GenLoadVar(PI : Integer; Const Name : TString);
 Var
   LI, ParI, SI : Integer;
@@ -11859,6 +11864,7 @@ Begin
   End;
 
   { Par defaut : globale }
+  GlvDefault := True;
   If W32Fpu Then EnsureImplicitGlobal(Up);
   If (LastVarTypeIdx >= 0) And (LastVarTypeIdx < TypeCount) And
      ((TypeTab^[LastVarTypeIdx]^.Kind = TYK_RECORD) Or
@@ -21095,7 +21101,16 @@ Begin
     { Variable ou constante : charger dans EAX }
     LastPrimaryName := Up;
     LastVarTypeIdx := GetVarTypeIdx(PI, Up);
+    { Identificateur inconnu suivi de '(' : appel d une fonction non
+      declaree. Sans ce controle, il devenait une variable implicite et
+      ses arguments etaient ignores sans message (D := Inconnue(1, 2)). }
+    LI := SymFind(Up);
+    GlvDefault := False;
     GenLoadVar(PI, Up);
+    If GlvDefault And (LI < 0) And (EP + 1 < EPEnd) And
+       (TokenPool^[EP + 1]^.Kind = TK_PUNCT) And TokIsP(EP + 1, '(') Then
+      FatalError('ligne ' + IntToStr_(TokenPool^[EP]^.Line) +
+                 ' : fonction non declaree : ' + Up);
     Inc(EP);
     Exit;
   End;
@@ -21211,6 +21226,25 @@ Begin
     Begin
       LastVarTypeIdx := ProcTab^[K]^.RetTypeIdx;
       LastExprIsPascalStr := False;
+    End;
+    Exit;
+  End;
+  { fonction d une DLL (External 'x.dll') a resultat booleen : garder
+    ByteBool/WordBool/LongBool pour que Not soit logique (BOOL de Windows :
+    toute valeur non nulle est vraie). Les autres types restent Integer. }
+  If W32Fpu And (K >= 0) And ProcTab^[K]^.IsExternal And
+     ProcTab^[K]^.IsFunction And (ProcExtDll^[K] <> '') And
+     (ProcTab^[K]^.RetTypeIdx >= 0) And (ProcTab^[K]^.RetTypeIdx < TypeCount) And
+     (TypeTab^[TypeResolve(ProcTab^[K]^.RetTypeIdx)]^.Kind = TYK_BOOLEAN) Then
+  Begin
+    LastVarTypeIdx := ProcTab^[K]^.RetTypeIdx;
+    LastExprIsPascalStr := False;
+    { Boolean (0 ou 1 en Pascal) declare pour un BOOL : ramener a 0/1 }
+    If TypeResolve(LastVarTypeIdx) = TY_IDX_BOOLEAN Then
+    Begin
+      EmitInstr('TEST EAX,EAX');
+      EmitInstr('SETNZ AL');
+      EmitInstr('MOVZX EAX,AL');
     End;
     Exit;
   End;
@@ -21697,6 +21731,18 @@ Begin
     ParseUnary(PI);
     If LastVarTypeIdx = TY_IDX_BOOLEAN Then
       EmitInstr('XOR EAX,1')
+    Else If (LastVarTypeIdx >= 0) And (LastVarTypeIdx < TypeCount) And
+            (TypeTab^[TypeResolve(LastVarTypeIdx)]^.Kind = TYK_BOOLEAN) And
+            (Not Is68kTarget) And (Opts.DestTarget <> DEST_CRAY1) Then
+    Begin
+      { ByteBool, WordBool, LongBool : toute valeur non nulle est vraie
+        (BOOL de Windows) ; Not donne -1 ou 0 comme FPC. Un NOT binaire
+        laissait Not LongBool(1) vrai. }
+      EmitInstr('TEST EAX,EAX');
+      EmitInstr('SETZ AL');
+      EmitInstr('MOVZX EAX,AL');
+      EmitInstr('NEG EAX');
+    End
     Else If TypeIs64(LastVarTypeIdx) And W32Fpu Then
     Begin
       EmitInstr('NOT EAX');

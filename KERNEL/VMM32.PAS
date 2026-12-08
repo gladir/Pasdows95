@@ -1814,6 +1814,18 @@ Begin
   LoadWholeFile := A;
 End;
 
+{ Noms de fichiers : le noyau, l'Explorateur, l'Invite DOS et les
+  programmes de Pasdows les ecrivent dans la page OEM de l'ecran (CP437).
+  Les systemes de fichiers Unicode (noms longs FAT, NTFS, SMB2, dossiers
+  partages de VirtualBox) les convertissent par FnUni et FnOem, HPFS vers
+  sa page 850 ; les API de fichiers convertissent les noms des vrais
+  programmes Windows (ANSI) a l'entree et a la sortie. }
+Type
+  TFnBuf = Array[0..263] Of Char;
+
+Function FnUni(C : LongInt) : LongInt; Forward;
+Function FnOem(W : LongInt) : LongInt; Forward;
+
 { ==================================================================== }
 { Partie 3b - Disques durs ATA et systemes de fichiers FAT12, FAT16 et  }
 {             FAT32 (noms longs VFAT), en lecture et en ecriture       }
@@ -2644,8 +2656,7 @@ Begin
       N := 0;
       While (N < 255) And (LfnBuf[N] <> 0) And (LfnBuf[N] <> $FFFF) Do
       Begin
-        If LfnBuf[N] < 256 Then Nm := Nm + Chr(LfnBuf[N])
-        Else Nm := Nm + '_';
+        Nm := Nm + Chr(FnOem(LfnBuf[N]));
         Inc(N);
       End;
     End;
@@ -2886,7 +2897,7 @@ Begin
     For K := 0 To 12 Do
     Begin
       P := (Seq - 1) * 13 + K;
-      If P < Length(Disp) Then W := Ord(Disp[P + 1])
+      If P < Length(Disp) Then W := FnUni(Ord(Disp[P + 1]))
       Else If P = Length(Disp) Then W := 0
       Else W := $FFFF;
       If K < 5 Then J := A + 1 + K * 2
@@ -3108,7 +3119,7 @@ End;
   n'est pas tenu : comme ntfs-3g, VMM32 le vide (rempli de FFh) pour que
   Windows ne rejoue pas d'anciennes transactions. Les fichiers
   compresses ou chiffres ne sont pas lus. Les noms sont convertis en
-  Latin-1 (caracteres au-dela de 255 : '_'). }
+  page OEM de Pasdows (FnOem, FnUni). }
 
 Const
   NtfsT = 7;                       { VolType d'un volume NTFS }
@@ -3577,16 +3588,12 @@ Begin
   Else NtUp := W;
 End;
 
-{ Nom UTF-16 (A, N caracteres) -> chaine Latin-1 }
+{ Nom UTF-16 (A, N caracteres) -> chaine OEM }
 Function NtName(A, N : LongInt) : String;
-Var S : String; K, W : LongInt;
+Var S : String; K : LongInt;
 Begin
   S := '';
-  For K := 0 To N - 1 Do
-  Begin
-    W := MemW[0:A + K * 2];
-    If W < 256 Then S := S + Chr(W) Else S := S + '_';
-  End;
+  For K := 0 To Min(N, 255) - 1 Do S := S + Chr(FnOem(MemW[0:A + K * 2]));
   NtName := S;
 End;
 
@@ -3597,7 +3604,8 @@ Begin
   NtNameEq := False;
   If N <> Length(S) Then Exit;
   For K := 0 To N - 1 Do
-    If NtUp(V, MemW[0:A + K * 2]) <> NtUp(V, Ord(S[K + 1])) Then Exit;
+    If NtUp(V, MemW[0:A + K * 2]) <> NtUp(V, FnUni(Ord(S[K + 1]))) Then
+      Exit;
   NtNameEq := True;
 End;
 
@@ -4936,7 +4944,8 @@ Begin
   MemL[0:K + $38] := Fl;
   Mem[0:K + $40] := Length(Name);
   If NtShort(Name) = Name Then Mem[0:K + $41] := 3 Else Mem[0:K + $41] := 1;
-  For I := 1 To Length(Name) Do MemW[0:K + $42 + (I - 1) * 2] := Ord(Name[I]);
+  For I := 1 To Length(Name) Do
+    MemW[0:K + $42 + (I - 1) * 2] := FnUni(Ord(Name[I]));
   NtKey := $42 + Length(Name) * 2;
 End;
 
@@ -5554,7 +5563,7 @@ End;
                 tenir compte de la casse (page de codes 850), arbre B ;
                 la racine commence par l'entree ^A^A (le repertoire)
   Les noms (254 caracteres) sont convertis entre la page 850 du disque et
-  le Latin-1 du noyau ; les dates sont en secondes depuis 1970 (heure
+  la page OEM du noyau ; les dates sont en secondes depuis 1970 (heure
   locale). En ecriture, la bitmap du volume est gardee en memoire et ses
   secteurs modifies sont reecrits aussitot ; un repertoire modifie est
   reconstruit en arbre B equilibre de dnodes (en reutilisant les siens).
@@ -5629,26 +5638,27 @@ Begin
   HpTabOk := True;
 End;
 
-{ Nom du noyau (Latin-1) -> page 850 }
+{ Nom du noyau (OEM) -> page 850 }
 Function HpToDisk(Const S : String) : String;
 Var R : String; I, C : LongInt;
 Begin
   R := S;
   For I := 1 To Length(R) Do
   Begin
-    C := Ord(R[I]);
+    C := FnUni(Ord(R[I]));
+    If C > 255 Then C := 95;
     If C >= 160 Then R[I] := Chr(HpL2C[C - 160])
     Else If C >= 128 Then R[I] := '_';
   End;
   HpToDisk := R;
 End;
 
-{ N octets en page 850 a l'adresse A -> Latin-1 }
+{ N octets en page 850 a l'adresse A -> OEM }
 Function HpFromDisk(A, N : LongInt) : String;
 Var R : String; I : LongInt;
 Begin
   R := '';
-  For I := 0 To N - 1 Do R := R + Chr(HpC2L[Mem[0:A + I]]);
+  For I := 0 To N - 1 Do R := R + Chr(FnOem(HpC2L[Mem[0:A + I]]));
   HpFromDisk := R;
 End;
 
@@ -8467,7 +8477,9 @@ Const
   icAppWiz   = 56; icRdp      = 57; icFtp      = 58; icSsh      = 59;
   icPasDev   = 60; icPasDbg   = 61; icGit      = 62; icSvn      = 63;
   icWebDev   = 64; icVirt     = 65; icWord     = 66; icSheet    = 67;
-  icNc       = 68;
+  icNc       = 68; icBarbu    = 69; icWar      = 70; icBreakout = 71;
+  icMissile  = 72; icInvader  = 73; icL25      = 74; icPinball  = 75;
+  icMahjong  = 76;                  { jeux : meme ordre que GameExe }
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10053,6 +10065,100 @@ Begin
       QR(2, 23, 29, 26, cBlack);
       QR(3, 24, 6, 25, cTeal); QR(9, 24, 12, 25, cTeal);
       QR(15, 24, 18, 25, cTeal); QR(21, 24, 24, 25, cTeal);
+    End;
+    icBarbu :
+    Begin
+      { Barbu : roi de coeur (couronne, visage et barbe) }
+      IFrame(5, 1, 26, 30, cWhite);
+      QR(10, 6, 21, 9, cYellow); QR(10, 4, 11, 5, cYellow);
+      QR(15, 3, 16, 5, cYellow); QR(20, 4, 21, 5, cYellow);
+      QD(16, 14, 4, cCream); QR(13, 13, 13, 13, cBlack);
+      QR(18, 13, 18, 13, cBlack);
+      For I := 0 To 5 Do QR(11 + I, 17 + I, 20 - I, 17 + I, cMaroon);
+      QD(9, 26, 2, cRed); QD(13, 26, 2, cRed); QR(8, 27, 14, 27, cRed);
+      QR(10, 28, 12, 28, cRed);
+    End;
+    icWar :
+    Begin
+      { Bataille : deux cartes face a face, pique noir et carreau rouge }
+      IFrame(2, 5, 16, 28, cWhite);
+      QD(7, 15, 2, cBlack); QD(11, 15, 2, cBlack);
+      For I := 0 To 3 Do QR(9 - I, 10 + I, 9 + I, 10 + I, cBlack);
+      QR(9, 15, 9, 20, cBlack); QR(7, 20, 11, 20, cBlack);
+      IFrame(15, 3, 29, 26, cWhite);
+      For I := 0 To 5 Do QR(22 - I, 9 + I, 22 + I, 9 + I, cRed);
+      For I := 0 To 5 Do QR(17 + I, 15 + I, 27 - I, 15 + I, cRed);
+    End;
+    icBreakout :
+    Begin
+      { Casse-Brique : rangees de briques, balle et raquette }
+      IFrame(1, 2, 30, 29, cBlack);
+      For I := 0 To 5 Do
+      Begin
+        QR(3 + I * 4, 5, 5 + I * 4, 6, cRed);
+        QR(3 + I * 4, 8, 5 + I * 4, 9, cYellow);
+        QR(3 + I * 4, 11, 5 + I * 4, 12, cLime);
+      End;
+      QR(9, 13, 12, 14, cBlack); QD(15, 19, 1, cWhite);
+      QR(11, 25, 20, 26, cAqua);
+    End;
+    icMissile :
+    Begin
+      { Commandement de missiles : trainees, explosion et villes }
+      IFrame(1, 2, 30, 29, cNavy);
+      QL(5, 3, 11, 18, cRed); QL(26, 3, 20, 14, cRed);
+      QD(20, 13, 4, cYellow); QD(20, 13, 2, cWhite);
+      QL(16, 26, 20, 13, cAqua);
+      QR(2, 26, 29, 28, cOlive); QR(5, 23, 8, 25, cBlue);
+      QR(22, 23, 25, 25, cBlue); QR(14, 22, 17, 25, cSilver);
+    End;
+    icInvader :
+    Begin
+      { Invasion de l'espace : envahisseur vert au-dessus du canon }
+      IFrame(1, 2, 30, 29, cBlack);
+      QR(9, 5, 10, 6, cLime); QR(21, 5, 22, 6, cLime);
+      QR(11, 7, 20, 8, cLime); QR(9, 9, 22, 10, cLime);
+      QR(7, 11, 24, 14, cLime); QR(11, 11, 12, 12, cBlack);
+      QR(19, 11, 20, 12, cBlack); QR(7, 15, 8, 18, cLime);
+      QR(23, 15, 24, 18, cLime); QR(11, 15, 13, 16, cLime);
+      QR(18, 15, 20, 16, cLime);
+      QR(15, 20, 16, 22, cWhite);
+      QR(11, 26, 20, 27, cAqua); QR(14, 24, 17, 25, cAqua);
+    End;
+    icL25 :
+    Begin
+      { L25 : damier de 5 x 5 cases et cavalier }
+      For I := 0 To 24 Do
+        If Odd(I + I Div 5) Then
+          QR(2 + (I Mod 5) * 6, 2 + (I Div 5) * 6, 7 + (I Mod 5) * 6,
+             7 + (I Div 5) * 6, cGreen)
+        Else QR(2 + (I Mod 5) * 6, 2 + (I Div 5) * 6, 7 + (I Mod 5) * 6,
+                7 + (I Div 5) * 6, cCream);
+      QB(2, 2, 31, 31, cBlack);
+      QR(10, 25, 22, 27, cBlack); QR(12, 18, 20, 24, cBlack);
+      QR(10, 11, 19, 17, cBlack); QR(14, 8, 16, 10, cBlack);
+      QR(12, 13, 13, 14, cWhite);
+    End;
+    icPinball :
+    Begin
+      { Machine a boule : table, champignons, batteurs et boule }
+      IFrame(4, 1, 27, 30, cNavy);
+      QD(11, 8, 3, cRed); QD(20, 8, 3, cYellow); QD(16, 14, 3, cLime);
+      QD(11, 8, 1, cWhite); QD(20, 8, 1, cWhite); QD(16, 14, 1, cWhite);
+      QL(7, 23, 13, 26, cWhite); QL(7, 24, 13, 27, cWhite);
+      QL(24, 23, 18, 26, cWhite); QL(24, 24, 18, 27, cWhite);
+      QD(22, 19, 2, cSilver); QR(25, 4, 25, 29, cGray);
+    End;
+    icMahjong :
+    Begin
+      { Mahjong : tuiles ivoire empilees (bambou vert, cercles, dragon) }
+      IFrame(2, 9, 13, 26, cCream); QR(2, 26, 13, 28, cOlive);
+      QR(5, 12, 6, 23, cGreen); QR(9, 12, 10, 23, cGreen);
+      IFrame(16, 9, 27, 26, cCream); QR(16, 26, 27, 28, cOlive);
+      QC(21, 14, 3, cBlue); QC(21, 21, 3, cRed);
+      IFrame(9, 3, 20, 20, cCream); QR(9, 20, 20, 22, cOlive);
+      QR(12, 7, 17, 8, cRed); QR(14, 7, 15, 17, cRed);
+      QR(11, 12, 18, 13, cRed);
     End;
     icVirt :
     Begin
@@ -13146,6 +13252,79 @@ Begin
       Else S[I] := Chr(OemAnsi[Ord(S[I])]);
 End;
 
+{ Noms de fichiers des API : un vrai programme Windows (ANSI) les passe
+  en page 1252, le noyau en OEM. FnIn, FnOut et FnFind sont appelees
+  directement par la fonction d'API (F : leur cadre de pile). Un
+  programme appelle l'API par le relais stdcall de son exportation (ADD
+  ESP / POP EDI, ESI, EBX, EBP / RET n apres l'appel) : l'adresse de
+  retour du relais, hors de l'image du noyau (100000h-400000h), dit que
+  l'appel vient d'un programme. Les appels internes du noyau (directs)
+  ne sont pas convertis. }
+Function FnFromAnsi(F : LongInt) : Boolean;
+Var R : LongInt;
+Begin
+  F := MemL[0:F];                            { cadre de l'API }
+  R := MemL[0:F + 4];
+  If (R >= $100000) And (R < $400000) Then
+  Begin
+    If (Mem[0:R] <> $83) Or (Mem[0:R + 1] <> $C4) Or
+       (Mem[0:R + 3] <> $5F) Or (Mem[0:R + 7] <> $C2) Then
+    Begin
+      FnFromAnsi := False;
+      Exit;
+    End;
+    R := MemL[0:MemL[0:F] + 4];              { retour du relais }
+  End;
+  FnFromAnsi := ((R < $100000) Or (R >= $400000)) And AnsiApp;
+End;
+
+{ Nom d'entree : copie convertie en OEM dans B (programme ANSI) }
+Function FnIn(P : LongInt; Var B : TFnBuf) : LongInt;
+Var F, I, C : LongInt;
+Begin
+  FnIn := P;
+  asm
+    mov eax,ebp
+    mov F,eax
+  end;
+  If (P = 0) Or Not FnFromAnsi(F) Then Exit;
+  I := 0;
+  Repeat
+    C := Mem[0:P + I];
+    If C >= 128 Then C := AnsiOem[C];
+    B[I] := Chr(C);
+    Inc(I);
+  Until (C = 0) Or (I >= 263);
+  B[263] := #0;
+  FnIn := LongInt(@B);
+End;
+
+{ Nom de sortie (ASCIIZ en A) : OEM -> ANSI pour un programme ANSI }
+Procedure FnOut(A : LongInt);
+Var F : LongInt;
+Begin
+  asm
+    mov eax,ebp
+    mov F,eax
+  end;
+  If (A <> 0) And FnFromAnsi(F) Then CvtZ(A, -1, False);
+End;
+
+{ WIN32_FIND_DATAA en A : cFileName et cAlternateFileName }
+Procedure FnFind(A : LongInt);
+Var F : LongInt;
+Begin
+  asm
+    mov eax,ebp
+    mov F,eax
+  end;
+  If (A <> 0) And FnFromAnsi(F) Then
+  Begin
+    CvtZ(A + 44, -1, False);
+    CvtZ(A + 304, -1, False);
+  End;
+End;
+
 { Chaine d'un programme (ASCIIZ) en CP437 }
 Function APStr(A : LongInt) : String;
 Var T : String;
@@ -13865,6 +14044,13 @@ Begin
     If (KeyState[Vk] And $80) = 0 Then KeyState[Vk] := KeyState[Vk] Xor 1;
     KeyState[Vk] := KeyState[Vk] Or $80;
   End;
+  { cote gauche ou droit : VK_LSHIFT A0h ... VK_RMENU A5h }
+  If (Vk >= $10) And (Vk <= $12) Then
+  Begin
+    W := $A0 + (Vk - $10) * 2;
+    If (Sc = $36) Or Ext Then Inc(W);
+    KeyState[W] := Ord(Not Up) * $80;
+  End;
   Alt := (KeyState[$12] And $80) <> 0;
   Lp := 1 Or (Sc Shl 16);
   If Ext Then Lp := Lp Or $01000000;
@@ -14196,7 +14382,7 @@ Const
   cmMstsc = 86; cmFtp = 93; cmSsh = 94; cmPasDev = 95; cmPasDbg = 96;
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
   cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
-  cmNorth = 806;
+  cmNorth = 806; cmGameBase = 810;  { + jeu (GameExe) }
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -14527,6 +14713,35 @@ Const
 Var
   KnownHere : Array[0..KnownN - 1] Of Boolean;
 
+{ Jeux (ports Win32 des jeux d'OS2-0) du menu Accessoires > Jeux, dans
+  l'ordre des icones icBarbu... }
+Const
+  GameN = 8;
+  GameExe : Array[0..GameN - 1] Of String[12] = ('BARBU.EXE',
+    'BATAILLE.EXE', 'BREAKOUT.EXE', 'MISSILE.EXE', 'INVADERS.EXE',
+    'L25.EXE', 'PINBALL.EXE', 'MAHJONGG.EXE');
+
+Function GameTitle(K : LongInt) : String;
+Begin
+  Case K Of
+    1 : GameTitle := L('Bataille', 'War', 'Krieg', 'Battaglia', 'Guerra');
+    2 : GameTitle := L('Casse-Brique', 'Breakout', 'Breakout', 'Breakout',
+                       'Breakout');
+    3 : GameTitle := L('Commandement de missiles', 'Missile Command',
+                       'Raketenabwehr', 'Comando missili',
+                       'Comando de misiles');
+    4 : GameTitle := L('Invasion de l''espace', 'Space Invasion',
+                       'Weltrauminvasion', 'Invasione spaziale',
+                       'Invasi'#162'n espacial');
+    5 : GameTitle := 'L25';
+    6 : GameTitle := L('Machine '#133' boule', 'Pinball', 'Flipper',
+                       'Flipper', 'Pinball');
+    7 : GameTitle := 'Mahjong';
+  Else
+    GameTitle := 'Barbu';
+  End;
+End;
+
 Function KnownTitle(K : LongInt) : String;
 Begin
   Case K Of
@@ -14631,6 +14846,8 @@ Begin
     (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE') Or (Nm = 'NC.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
+  For K := 0 To GameN - 1 Do
+    If Nm = GameExe[K] Then MenuApp := True;
 End;
 
 Procedure DeskShortcuts; Forward;
@@ -15235,7 +15452,7 @@ Begin
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
-    mnGames : MenuCount := 3;
+    mnGames : MenuCount := 3 + GameN;
     mnMedia : MenuCount := 3 + KnownCount('M');
     mnInet : MenuCount := 5 + KnownCount('I');
     mnSettings : MenuCount := 10;
@@ -15498,21 +15715,27 @@ Begin
       Cmd := cmMstsc; Icon := icRdp;
     End;
     mnGames :
-      If I = 0 Then
+      { ordre alphabetique : 4 jeux, Echecs, FreeCell, 4 jeux, Solitaire }
+      If I = 4 Then
       Begin
         T := L(#144'checs', 'Chess', 'Schach', 'Scacchi', 'Ajedrez');
         Cmd := cmChess; Icon := icChess;
       End
-      Else If I = 1 Then
+      Else If I = 5 Then
       Begin
         T := 'FreeCell';
         Cmd := cmFreeCell; Icon := icCards;
       End
-      Else
+      Else If I >= 10 Then
       Begin
         T := L('Solitaire', 'Solitaire', 'Solit'#132'r', 'Solitario',
                'Solitario');
         Cmd := cmSol; Icon := icSolitair;
+      End
+      Else
+      Begin
+        K := I - Ord(I > 5) * 2;
+        T := GameTitle(K); Cmd := cmGameBase + K; Icon := icBarbu + K;
       End;
     mnMedia :
       If I = 0 Then
@@ -17013,8 +17236,15 @@ End;
 
 { Icone d'un programme du systeme (nom du fichier .EXE) }
 Function ExeIcon(Nm : String) : LongInt;
+Var K : LongInt;
 Begin
   Nm := UpStr(Nm);
+  For K := 0 To GameN - 1 Do
+    If Nm = GameExe[K] Then
+    Begin
+      ExeIcon := icBarbu + K;
+      Exit;
+    End;
   If Nm = 'FREECELL.EXE' Then ExeIcon := icCards
   Else If Nm = 'ECHECS.EXE' Then ExeIcon := icChess
   Else If Nm = 'SOL.EXE' Then ExeIcon := icSolitair
@@ -23333,6 +23563,8 @@ Begin
     cmImaging : RunSys('IMAGING.EXE', '', 'Imaging');
     cmChess : RunSys('ECHECS.EXE', '', #144'checs');
     cmSol : RunSys('SOL.EXE', '', 'Solitaire');
+    cmGameBase .. cmGameBase + GameN - 1 :
+      RunSys(GameExe[Cmd - cmGameBase], '', GameTitle(Cmd - cmGameBase));
     cmDefrag : RunSys('DEFRAG.EXE', '', 'Defrag');
     cmCleanMgr : RunSys('CLEANMGR.EXE', '', 'Cleanmgr');
     cmMsInfo : RunSys('MSINFO32.EXE', '', 'Msinfo32');
@@ -27433,7 +27665,9 @@ End;
 
 Function CreateFileA(PName, Access, Share, Sec, Disp, Flags, Templ : LongInt)
   : LongInt;
+Var B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   AppYield;
   CreateFileA := KOpenFile(PStr(PName), (Access And $40000000) <> 0, Disp);
 End;
@@ -27739,8 +27973,9 @@ Begin
 End;
 
 Function GetFileAttributesA(PName : LongInt) : LongInt;
-Var Attr, Size, Time, Lba, Ram : LongInt;
+Var Attr, Size, Time, Lba, Ram : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   If PathInfo(FullPath(PStr(PName)), Attr, Size, Time, Lba, Ram) Then
   Begin
     If Attr = 0 Then Attr := $80;
@@ -27754,8 +27989,9 @@ Begin
 End;
 
 Function SetFileAttributesA(PName, Attr : LongInt) : LongInt;
-Var S : String; R : LongInt;
+Var S : String; R : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   S := FullPath(PStr(PName));
   If Not FatSetAttr(S, Attr) Then
   Begin
@@ -27767,8 +28003,9 @@ Begin
 End;
 
 Function DeleteFileA(PName : LongInt) : LongInt;
-Var R : LongInt; S : String;
+Var R : LongInt; S : String; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   DeleteFileA := 0;
   S := FullPath(PStr(PName));
   If FatVolOf(S) >= 0 Then
@@ -27789,8 +28026,9 @@ Begin
 End;
 
 Function CreateDirectoryA(PName, Sec : LongInt) : LongInt;
-Var S, Ob : String; R, Attr, Size, Time, Lba, Ram : LongInt;
+Var S, Ob : String; R, Attr, Size, Time, Lba, Ram : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   CreateDirectoryA := 0;
   S := FullPath(PStr(PName));
   If Length(S) > 3 Then
@@ -27829,8 +28067,9 @@ Begin
 End;
 
 Function RemoveDirectoryA(PName : LongInt) : LongInt;
-Var S : String; R, I : LongInt;
+Var S : String; R, I : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   RemoveDirectoryA := 0;
   S := FullPath(PStr(PName));
   If FatVolOf(S) >= 0 Then
@@ -27856,8 +28095,9 @@ Begin
 End;
 
 Function MoveFileA(PSrc, PDst : LongInt) : LongInt;
-Var R, A, Size, H, V : LongInt; S, D, Ob : String;
+Var R, A, Size, H, V : LongInt; S, D, Ob : String; B1, B2 : TFnBuf;
 Begin
+  PSrc := FnIn(PSrc, B1); PDst := FnIn(PDst, B2);
   MoveFileA := 0;
   S := FullPath(PStr(PSrc)); D := FullPath(PStr(PDst));
   V := FatVolOf(S);
@@ -27912,12 +28152,14 @@ Begin
 End;
 
 Function GetFullPathNameA(PName, N, Buf, PFile : LongInt) : LongInt;
-Var S : String; P : LongInt;
+Var S : String; P : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   S := FullPath(PStr(PName));
   If N > Length(S) Then
   Begin
     PutPStr(Buf, S, N);
+    FnOut(Buf);
     If PFile <> 0 Then
     Begin
       P := Length(S);
@@ -27937,14 +28179,16 @@ Begin
   If N > Length(S) Then
   Begin
     PutPStr(Buf, S, N);
+    FnOut(Buf);
     GetCurrentDirectoryA := Length(S);
   End
   Else GetCurrentDirectoryA := Length(S) + 1;
 End;
 
 Function SetCurrentDirectoryA(PName : LongInt) : LongInt;
-Var S : String; Attr, Size, Time, Lba, Ram : LongInt;
+Var S : String; Attr, Size, Time, Lba, Ram : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   SetCurrentDirectoryA := 0;
   S := FullPath(PStr(PName));
   If Not PathInfo(S, Attr, Size, Time, Lba, Ram) Or ((Attr And $10) = 0)
@@ -28206,7 +28450,7 @@ Begin
       If P <> 0 Then
       Begin
         For I := 1 To Length(Lab) Do
-          MemW[0:NtResVal(P) + (I - 1) * 2] := Ord(Lab[I]);
+          MemW[0:NtResVal(P) + (I - 1) * 2] := FnUni(Ord(Lab[I]));
         If NtWriteRec(V, 3, R) Then
         Begin
           VolLab^[V] := Lab;
@@ -28393,8 +28637,9 @@ Begin
 End;
 
 Function FindFirstFileA(PName, P : LongInt) : LongInt;
-Var I : LongInt; S : String;
+Var I : LongInt; S : String; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   AppYield;
   FindFirstFileA := INVALID_HANDLE;
   I := KObjNew(koFind);
@@ -28408,7 +28653,11 @@ Begin
     KObjs^[I].Name := Copy(KObjs^[I].Name, 1, 2) + '\';
   If KObjs^[I].Name = 'D:\' Then KObjs^[I].Name := 'D:';
   If FatVolOf(KObjs^[I].Name) >= 0 Then KObjs^[I].F2 := 2;
-  If FindStep(I, P) Then FindFirstFileA := KHandle(I)
+  If FindStep(I, P) Then
+  Begin
+    FindFirstFileA := KHandle(I);
+    FnFind(P);
+  End
   Else
   Begin
     KObjs^[I].Used := False;
@@ -28423,7 +28672,12 @@ Begin
   FindNextFileA := 0;
   I := KObjOf(H, koFind);
   If I < 0 Then Exit;
-  If FindStep(I, P) Then FindNextFileA := 1 Else SetErr(ErrNoMoreFiles);
+  If FindStep(I, P) Then
+  Begin
+    FindNextFileA := 1;
+    FnFind(P);
+  End
+  Else SetErr(ErrNoMoreFiles);
 End;
 
 Function FindClose(H : LongInt) : LongInt;
@@ -28436,12 +28690,16 @@ End;
 
 { Fonctions de fichiers 16 bits (_lopen...) }
 Function _lopen(PName, Mode : LongInt) : LongInt;
+Var B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   _lopen := KOpenFile(PStr(PName), (Mode And 3) <> 0, 3);
 End;
 
 Function _lcreat(PName, Attr : LongInt) : LongInt;
+Var B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   _lcreat := KOpenFile(PStr(PName), True, 2);
 End;
 
@@ -28480,8 +28738,9 @@ End;
 { OpenFile (OFSTRUCT : +0 taille, +2 disque fixe, +4 erreur,
   +8 chemin) }
 Function OpenFile(PName, POf, Style : LongInt) : LongInt;
-Var S : String; Attr, Size, Time, Lba, Ram, H : LongInt;
+Var S : String; Attr, Size, Time, Lba, Ram, H : LongInt; B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   OpenFile := -1;
   { OF_REOPEN : chemin pris dans le tampon OFSTRUCT d'une ouverture
     precedente }
@@ -39904,13 +40163,25 @@ Begin
 End;
 
 Function GetOpenFileNameA(P : LongInt) : LongInt;
+Var R : LongInt;
 Begin
-  GetOpenFileNameA := FileDlgApp(P, 0);
+  R := FileDlgApp(P, 0);
+  If R <> 0 Then
+  Begin
+    FnOut(MemL[0:P + 28]); FnOut(MemL[0:P + 36]);
+  End;
+  GetOpenFileNameA := R;
 End;
 
 Function GetSaveFileNameA(P : LongInt) : LongInt;
+Var R : LongInt;
 Begin
-  GetSaveFileNameA := FileDlgApp(P, 1);
+  R := FileDlgApp(P, 1);
+  If R <> 0 Then
+  Begin
+    FnOut(MemL[0:P + 28]); FnOut(MemL[0:P + 36]);
+  End;
+  GetSaveFileNameA := R;
 End;
 
 Function PrintDlgA(P : LongInt) : LongInt;
@@ -42980,6 +43251,7 @@ Begin
     Else S := AppPath;
   End;
   PutPStr(Buf, S, N);
+  FnOut(Buf);
   GetModuleFileNameA := Min(Length(S), N - 1);
 End;
 
@@ -44239,6 +44511,7 @@ Begin
   Mem[0:Buf] := 0;
   If (MemW[0:Pidl] < 7) Or (MemL[0:Pidl + 2] <> PidlMagic) Then Exit;
   PutPStr(Buf, PStr(Pidl + 6), 260);
+  FnOut(Buf);
   SHGetPathFromIDListA := 1;
 End;
 
@@ -44626,13 +44899,21 @@ Begin
 End;
 
 Function GetShortPathNameA(PLong, PShort, N : LongInt) : LongInt;
+Var B : TFnBuf; R : LongInt;
 Begin
-  GetShortPathNameA := PathConvApi(PLong, PShort, N, False);
+  PLong := FnIn(PLong, B);
+  R := PathConvApi(PLong, PShort, N, False);
+  If (R > 0) And (R < N) Then FnOut(PShort);
+  GetShortPathNameA := R;
 End;
 
 Function GetLongPathNameA(PShort, PLong, N : LongInt) : LongInt;
+Var B : TFnBuf; R : LongInt;
 Begin
-  GetLongPathNameA := PathConvApi(PShort, PLong, N, True);
+  PShort := FnIn(PShort, B);
+  R := PathConvApi(PShort, PLong, N, True);
+  If (R > 0) And (R < N) Then FnOut(PLong);
+  GetLongPathNameA := R;
 End;
 
 Function GetLogicalDriveStringsA(N, Buf : LongInt) : LongInt;
@@ -44657,7 +44938,9 @@ Begin
 End;
 
 Function MoveFileExA(PSrc, PDst, Flags : LongInt) : LongInt;
+Var B1, B2 : TFnBuf;
 Begin
+  PSrc := FnIn(PSrc, B1); PDst := FnIn(PDst, B2);
   MoveFileExA := 1;
   { suppression au redemarrage : sans objet }
   If PDst = 0 Then Exit;
@@ -44716,8 +44999,9 @@ Begin
 End;
 
 Function GetTempFileNameA(PPath, PPre, Uniq, Buf : LongInt) : LongInt;
-Var S, P, Pre : String; N, H : LongInt;
+Var S, P, Pre : String; N, H : LongInt; B : TFnBuf;
 Begin
+  PPath := FnIn(PPath, B);
   P := PStr(PPath);
   If (P <> '') And (P[Length(P)] <> '\') Then P := P + '\';
   Pre := Copy(PStr(PPre), 1, 3);
@@ -44736,6 +45020,7 @@ Begin
     N := (N + 1) And $FFFF;
   Until False;
   PutPStr(Buf, S, 260);
+  FnOut(Buf);
   GetTempFileNameA := N;
 End;
 
@@ -45308,8 +45593,9 @@ Begin
 End;
 
 Function CopyFileA(PSrc, PDst, FailExist : LongInt) : LongInt;
-Var HS, HD, B, N : LongInt;
+Var HS, HD, B, N : LongInt; B1, B2 : TFnBuf;
 Begin
+  PSrc := FnIn(PSrc, B1); PDst := FnIn(PDst, B2);
   CopyFileA := 0;
   If (FailExist <> 0) And (GetFileAttributesA(PDst) <> -1) Then
   Begin
@@ -72850,11 +73136,11 @@ Begin
   MdDone(C, Out0);
 End;
 
-{ Chaine (Latin-1) en UTF-16LE en A ; octets ecrits }
+{ Chaine (OEM) en UTF-16LE en A ; octets ecrits }
 Function SmbUni(A : LongInt; S : String) : LongInt;
 Var I : LongInt;
 Begin
-  For I := 1 To Length(S) Do MemW[0:A + (I - 1) * 2] := Ord(S[I]);
+  For I := 1 To Length(S) Do MemW[0:A + (I - 1) * 2] := FnUni(Ord(S[I]));
   SmbUni := Length(S) * 2;
 End;
 
@@ -73515,16 +73801,12 @@ Begin
   If NdOfVol(V) >= 0 Then NetIsVb := Nds^[NdOfVol(V)].Vb;
 End;
 
-{ Nom (UTF-16, N caracteres) -> chaine Latin-1 }
+{ Nom (UTF-16, N caracteres) -> chaine OEM }
 Function SmbStr(A, N : LongInt) : String;
-Var S : String; K, W : LongInt;
+Var S : String; K : LongInt;
 Begin
   S := '';
-  For K := 0 To Min(N, 255) - 1 Do
-  Begin
-    W := MemW[0:A + K * 2];
-    If W < 256 Then S := S + Chr(W) Else S := S + '_';
-  End;
+  For K := 0 To Min(N, 255) - 1 Do S := S + Chr(FnOem(MemW[0:A + K * 2]));
   SmbStr := S;
 End;
 
@@ -73702,9 +73984,7 @@ Begin
   For K := 0 To Min(N, 255) - 1 Do
   Begin
     W := MemW[0:A + K * 2];
-    C := UniAnsi(W);
-    If (C = 63) And (W <> 63) Then C := 95;
-    If C >= 128 Then C := AnsiOem[C];
+    C := FnOem(W);
     S := S + Chr(C);
   End;
   VsName := S;
@@ -73716,8 +73996,7 @@ Var K, I, C : LongInt;
 Begin
   For I := 1 To Length(S) Do
   Begin
-    C := Ord(S[I]);
-    If C >= 128 Then C := OemAnsi[C];
+    C := FnUni(Ord(S[I]));
     MemW[0:A + 2 + I * 2] := C;
   End;
   K := Length(S) * 2;
@@ -75891,6 +76170,41 @@ Begin
   AnsiUni := B;
 End;
 
+{ Caractere OEM d'un nom -> Unicode. Les caracteres sans equivalent
+  (traits, symboles) passent par la zone privee F780h-F7FFh pour revenir
+  intacts. }
+Function FnUni(C : LongInt) : LongInt;
+Var A : LongInt;
+Begin
+  C := C And 255;
+  If C < 128 Then FnUni := C
+  Else
+  Begin
+    A := OemAnsi[C];
+    If (A = 63) Or (A = 43) Or (A = 45) Or (A = 124) Then
+      FnUni := $F700 + C
+    Else FnUni := AnsiUni(A);
+  End;
+End;
+
+{ Unicode d'un nom -> caractere OEM ('_' sans equivalent) ; U+0080 a
+  U+009F (noms ecrits par les versions precedentes de Pasdows, en
+  octets bruts) restent tels quels }
+Function FnOem(W : LongInt) : LongInt;
+Var A : LongInt;
+Begin
+  W := W And $FFFF;
+  If W < $A0 Then FnOem := W
+  Else If (W >= $F780) And (W <= $F7FF) Then FnOem := W - $F700
+  Else
+  Begin
+    A := UniAnsi(W);
+    If A >= 128 Then A := AnsiOem[A];
+    If A = 63 Then A := 95;
+    FnOem := A;
+  End;
+End;
+
 { String ANSI -> chaine large dans A (au plus N caracteres, zero
   compris) ; rend le nombre de caracteres ecrits }
 Function PutWStr(A : LongInt; Const S : String; N : LongInt) : LongInt;
@@ -75920,6 +76234,35 @@ Begin
   If A = 0 Then Exit;
   SetZ(B, WPStr(A));
   WZ := LongInt(@B);
+End;
+
+{ Nom de fichier large -> tampon ASCIIZ en OEM (noms du noyau) }
+Function WZF(A : LongInt; Var B : TZBuf) : LongInt;
+Var I : LongInt;
+Begin
+  WZF := 0;
+  If A = 0 Then Exit;
+  I := 0;
+  While (I < 263) And (MemW[0:A + I * 2] <> 0) Do
+  Begin
+    B[I] := Chr(FnOem(MemW[0:A + I * 2]));
+    Inc(I);
+  End;
+  B[I] := #0;
+  WZF := LongInt(@B);
+End;
+
+{ Nom de fichier OEM -> chaine large dans A (N caracteres, zero compris) }
+Function PutWF(A : LongInt; Const S : String; N : LongInt) : LongInt;
+Var I, L : LongInt;
+Begin
+  PutWF := 0;
+  If (A = 0) Or (N <= 0) Then Exit;
+  L := Length(S);
+  If L > N - 1 Then L := N - 1;
+  For I := 1 To L Do MemW[0:A + (I - 1) * 2] := FnUni(Ord(S[I]));
+  MemW[0:A + L * 2] := 0;
+  PutWF := L;
 End;
 
 { ------------------------------------------------------------------ }
@@ -76960,35 +77303,37 @@ End;
 Function CreateFileW(PName, Acc, Sh, Sec, Disp, Fl, Tpl : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  CreateFileW := CreateFileA(WZ(PName, B), Acc, Sh, Sec, Disp, Fl, Tpl);
+  CreateFileW := CreateFileA(WZF(PName, B), Acc, Sh, Sec, Disp, Fl, Tpl);
 End;
 
 Function DeleteFileW(PName : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  DeleteFileW := DeleteFileA(WZ(PName, B));
+  DeleteFileW := DeleteFileA(WZF(PName, B));
 End;
 
 Function GetFileAttributesW(PName : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  GetFileAttributesW := GetFileAttributesA(WZ(PName, B));
+  GetFileAttributesW := GetFileAttributesA(WZF(PName, B));
 End;
 
 Function SetFileAttributesW(PName, Attr : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  SetFileAttributesW := SetFileAttributesA(WZ(PName, B), Attr);
+  SetFileAttributesW := SetFileAttributesA(WZF(PName, B), Attr);
 End;
 
 Function CreateDirectoryW(PName, Sec : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  CreateDirectoryW := CreateDirectoryA(WZ(PName, B), Sec);
+  CreateDirectoryW := CreateDirectoryA(WZF(PName, B), Sec);
 End;
 
 Function CreateDirectoryExA(PTpl, PName, Sec : LongInt) : LongInt;
+Var B : TFnBuf;
 Begin
+  PName := FnIn(PName, B);
   CreateDirectoryExA := CreateDirectoryA(PName, Sec);
 End;
 
@@ -77000,19 +77345,19 @@ End;
 Function RemoveDirectoryW(PName : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  RemoveDirectoryW := RemoveDirectoryA(WZ(PName, B));
+  RemoveDirectoryW := RemoveDirectoryA(WZF(PName, B));
 End;
 
 Function MoveFileW(PSrc, PDst : LongInt) : LongInt;
 Var B, C : TZBuf;
 Begin
-  MoveFileW := MoveFileA(WZ(PSrc, B), WZ(PDst, C));
+  MoveFileW := MoveFileA(WZF(PSrc, B), WZF(PDst, C));
 End;
 
 Function CopyFileW(PSrc, PDst, Fail : LongInt) : LongInt;
 Var B, C : TZBuf;
 Begin
-  CopyFileW := CopyFileA(WZ(PSrc, B), WZ(PDst, C), Fail);
+  CopyFileW := CopyFileA(WZF(PSrc, B), WZF(PDst, C), Fail);
 End;
 
 Function GetDriveTypeW(PRoot : LongInt) : LongInt;
@@ -77024,7 +77369,7 @@ End;
 Function SetCurrentDirectoryW(PName : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  SetCurrentDirectoryW := SetCurrentDirectoryA(WZ(PName, B));
+  SetCurrentDirectoryW := SetCurrentDirectoryA(WZF(PName, B));
 End;
 
 { resultat ANSI (longueur R) recopie en Unicode dans Buf (N caracteres) :
@@ -77036,10 +77381,18 @@ Begin
   Else WOut := PutWStr(Buf, PStr(LongInt(@B)), N);
 End;
 
+{ Meme chose pour un nom de fichier (OEM -> Unicode) }
+Function WOutF(R : LongInt; Var B : TZBuf; Buf, N : LongInt) : LongInt;
+Begin
+  If R <= 0 Then WOutF := R
+  Else If R >= N Then WOutF := R + 1
+  Else WOutF := PutWF(Buf, PStr(LongInt(@B)), N);
+End;
+
 Function GetCurrentDirectoryW(N, Buf : LongInt) : LongInt;
 Var B : TZBuf;
 Begin
-  GetCurrentDirectoryW := WOut(GetCurrentDirectoryA(260, LongInt(@B)), B,
+  GetCurrentDirectoryW := WOutF(GetCurrentDirectoryA(260, LongInt(@B)), B,
                                Buf, N);
 End;
 
@@ -77067,8 +77420,8 @@ Function GetFullPathNameW(PName, N, Buf, PFile : LongInt) : LongInt;
 Var B, C : TZBuf; R, F, K : LongInt;
 Begin
   F := 0;
-  R := GetFullPathNameA(WZ(PName, C), 260, LongInt(@B), LongInt(@F));
-  R := WOut(R, B, Buf, N);
+  R := GetFullPathNameA(WZF(PName, C), 260, LongInt(@B), LongInt(@F));
+  R := WOutF(R, B, Buf, N);
   If (PFile <> 0) And (R > 0) And (R < N) Then
   Begin
     If F <> 0 Then K := F - LongInt(@B) Else K := R;
@@ -77080,15 +77433,15 @@ End;
 Function GetShortPathNameW(PLong, PShort, N : LongInt) : LongInt;
 Var B, C : TZBuf;
 Begin
-  GetShortPathNameW := WOut(GetShortPathNameA(WZ(PLong, C), LongInt(@B),
+  GetShortPathNameW := WOutF(GetShortPathNameA(WZF(PLong, C), LongInt(@B),
                             260), B, PShort, N);
 End;
 
 Function GetTempFileNameW(PPath, PPre, Uniq, Buf : LongInt) : LongInt;
 Var B, C, D : TZBuf; R : LongInt;
 Begin
-  R := GetTempFileNameA(WZ(PPath, C), WZ(PPre, D), Uniq, LongInt(@B));
-  If R <> 0 Then PutWStr(Buf, PStr(LongInt(@B)), 260);
+  R := GetTempFileNameA(WZF(PPath, C), WZ(PPre, D), Uniq, LongInt(@B));
+  If R <> 0 Then PutWF(Buf, PStr(LongInt(@B)), 260);
   GetTempFileNameW := R;
 End;
 
@@ -77097,9 +77450,9 @@ Function SearchPathW(PPath, PFile, PExt, N, Buf, PPart : LongInt)
 Var B, C, D, E : TZBuf; R, F : LongInt;
 Begin
   F := 0;
-  R := SearchPathA(WZ(PPath, C), WZ(PFile, D), WZ(PExt, E), 260,
+  R := SearchPathA(WZF(PPath, C), WZF(PFile, D), WZ(PExt, E), 260,
                    LongInt(@B), LongInt(@F));
-  R := WOut(R, B, Buf, N);
+  R := WOutF(R, B, Buf, N);
   If (PPart <> 0) And (R > 0) And (R < N) And (F <> 0) Then
     MemL[0:PPart] := Buf + (F - LongInt(@B)) * 2;
   SearchPathW := R;
@@ -77137,14 +77490,14 @@ End;
 Procedure FindDataW(A, W : LongInt);
 Begin
   MoveMem(A, W, 44);
-  PutWStr(W + 44, PStr(A + 44), 260);
-  PutWStr(W + 44 + 520, PStr(A + 44 + 260), 14);
+  PutWF(W + 44, PStr(A + 44), 260);
+  PutWF(W + 44 + 520, PStr(A + 44 + 260), 14);
 End;
 
 Function FindFirstFileW(PName, P : LongInt) : LongInt;
 Var B : TZBuf; D : Array[0..319] Of Byte; H : LongInt;
 Begin
-  H := FindFirstFileA(WZ(PName, B), LongInt(@D));
+  H := FindFirstFileA(WZF(PName, B), LongInt(@D));
   If (H <> -1) And (P <> 0) Then FindDataW(LongInt(@D), P);
   FindFirstFileW := H;
 End;
@@ -77869,6 +78222,7 @@ Begin
   Begin
     If Length(S) > N - 1 Then S := Copy(S, 1, N - 1);
     PutPStr(Buf, S, N);
+    FnOut(Buf);
   End;
   DragQueryFileA := Length(S);
 End;

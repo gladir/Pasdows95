@@ -419,6 +419,14 @@ Function GetErrorMessage(Code:Word):String;Begin
   15:GetErrorMessage:='Num‚ro de disque invalide';
   16:GetErrorMessage:='Impossible de supprimer le r‚pertoire';
   17:GetErrorMessage:='Impossible de renommer sur plusieurs volumes';
+  18:GetErrorMessage:='Plus de fichiers';
+  32:GetErrorMessage:='Le fichier est utilis'#130' par un autre processus';
+  80,183:GetErrorMessage:='Le fichier ou le r'#130'pertoire existe d'#130'j'#133;
+  87:GetErrorMessage:='Param'#138'tre incorrect';
+  112:GetErrorMessage:='Espace insuffisant sur le disque';
+  123:GetErrorMessage:='Nom de fichier ou de r'#130'pertoire incorrect';
+  145:GetErrorMessage:='Le r'#130'pertoire n''est pas vide';
+  267:GetErrorMessage:='Nom de r'#130'pertoire non valide';
   100:GetErrorMessage:='Erreur de lecture … partir du disque';
   101:GetErrorMessage:='Erreur d''ecriture sur le disque';
   102:GetErrorMessage:='Fichier non attribue';
@@ -1312,6 +1320,12 @@ Begin
    End;
   End;
   While DOSError=0 do Begin
+   { /B : le nom seul }
+   If(Brief)in(Option)Then Begin
+    If(Pipe)Then WriteLn(PipeFile,Info.Name)Else WriteLn(Info.Name);
+   End
+    Else
+   Begin
    If(Pipe)Then Write(PipeFile,PadRight(Info.Name,13))
            Else Write(PadRight(Info.Name,13));
    If Info.Attr and Directory=Directory Then Begin
@@ -1332,6 +1346,7 @@ Begin
    Begin
     WriteLn(' ',T.Year:4,'-',PadZeroLeft(T.Month,2),'-',
             PadZeroLeft(T.Day,2),' ',T.Hour:2,':',PadZeroLeft(T.Min,2));
+   End;
    End;
    { totaux de l'entree affichee (avant FindNext, qui la remplace) }
    If Info.Attr and Directory=Directory Then Inc(TotalNumDirs)
@@ -1785,7 +1800,13 @@ Begin
   End;
   {$I-}MkDir(CurrParam);{$I+}
   Err:=IoResult;
-  If Err<>0Then WriteLn(GetErrorMessage(Err));
+  { comme Windows : un nom deja pris (repertoire ou fichier) donne un
+    message clair, quel que soit le code rendu par le systeme de fichiers }
+  If(Err<>0)and((Err=80)or(Err=183)or(Err=5)or(Err=16))and
+    FileExist(CurrParam)Then
+   WriteLn('Un sous-r'#130'pertoire ou un fichier ',CurrParam,
+           ' existe d'#130'j'#133'.')
+  Else If Err<>0Then WriteLn(GetErrorMessage(Err));
   If P>9Then Break;
  Until CurrParam='';
 End;
@@ -1930,6 +1951,7 @@ End;
 Procedure RenameCommand;
 Var
  P:Byte;
+ I:Integer;
  Err:Word;
  F:File;
  CurrParam,Source,Target:String;
@@ -1988,11 +2010,18 @@ Begin
  End
   Else
  Begin
+  { comme MS-DOS : le nouveau nom sans chemin reste dans le repertoire
+    de la source (REN NOUVEAU\COPIE.BIN COPIE2.BIN) }
+  If(Pos('\',Target)=0)and(Pos(':',Target)=0)Then Begin
+   I:=Length(Source);
+   While(I>0)and(Source[I]<>'\')and(Source[I]<>':')do Dec(I);
+   Target:=Copy(Source,1,I)+Target;
+  End;
   {$I-}Assign(F,Source);
   Rename(F,Target);
   {$I+}
   Err:=IoResult;
-  If Err=0Then WriteLn('1 fichier de renomme')
+  If Err=0Then WriteLn('1 fichier renomm'#130)
           Else WriteLn(GetErrorMessage(Err));
  End;
 End;

@@ -2581,9 +2581,11 @@ Begin
     Informations systeme, Planificateur de taches), le Panneau de
     configuration, la Connexion Bureau a distance et le Developer Kit
     (Pascal Developer, Pasdows Debugger, compilateur WPC), la
-    Virtualisation (VIRTUAL.EXE), WorDium, Excelsior et North
-    Commander (NC.EXE) sont toujours installes ; le morceau
-    d'exemple suit les sons du systeme }
+    Virtualisation (VIRTUAL.EXE), WorDium, Excelsior, North
+    Commander (NC.EXE) et les jeux d'OS2-0 (Barbu, Bataille,
+    Casse-Brique, Missiles, Invasion, L25, Machine a boule, Mahjong)
+    sont toujours installes ; le morceau d'exemple suit les sons du
+    systeme }
   If (N = 'AURORE.MP3') And Not CompSnd Then Exit;
   If (E = '.EXE') And (N <> 'COMMAND.EXE') And (N <> 'PAINT.EXE') And
      (N <> 'CALC.EXE') And (N <> 'TASKMGR.EXE') And (N <> 'DXDIAG.EXE') And
@@ -2600,7 +2602,10 @@ Begin
      (N <> 'GITCLI.EXE') And (N <> 'SVNCLI.EXE') And
      (N <> 'WEBDEV.EXE') And (N <> 'VIRTUAL.EXE') And
      (N <> 'WORDIUM.EXE') And (N <> 'EXCELSIO.EXE') And
-     (N <> 'NC.EXE') And Not CompEx Then
+     (N <> 'NC.EXE') And (N <> 'BARBU.EXE') And (N <> 'BATAILLE.EXE') And
+     (N <> 'BREAKOUT.EXE') And (N <> 'MISSILE.EXE') And
+     (N <> 'INVADERS.EXE') And (N <> 'L25.EXE') And
+     (N <> 'PINBALL.EXE') And (N <> 'MAHJONGG.EXE') And Not CompEx Then
     Exit;
   WantFile := True;
 End;
