@@ -8481,7 +8481,7 @@ Const
   icMissile  = 72; icInvader  = 73; icL25      = 74; icPinball  = 75;
   icMahjong  = 76; icSudoku   = 77; icOthello  = 78; icTileMan  = 79;
   icHex2048  = 80; icBackgam  = 81; icPoker    = 82; icBillard  = 83;
-  icCheckers = 84; icYahtzee  = 85; icBattle   = 86;
+  icCheckers = 84; icYahtzee  = 85; icBattle   = 86; icCorel    = 87;
                                     { jeux : meme ordre que GameExe }
 
   CurH = 19;
@@ -10286,6 +10286,21 @@ Begin
       QR(10, 19, 22, 20, cGray);
       QD(5, 5, 2, cWhite); QD(26, 9, 2, cWhite);
       QD(14, 16, 2, cRed); QD(14, 16, 1, cYellow);
+    End;
+    icCorel :
+    Begin
+      { CorailDRAW : branche de corail rose sur la mer et une poignee de
+        courbe de Bezier (noeud et sa tangente), comme dans OS2-0 }
+      IFrame(1, 1, 30, 30, cNavy); QR(2, 26, 29, 29, cMaroon);
+      QL(14, 26, 14, 17, cRed); QL(15, 26, 15, 17, cRed);
+      QL(14, 17, 8, 9, cFuchsia); QL(15, 17, 21, 8, cFuchsia);
+      QL(14, 20, 6, 16, cFuchsia); QL(15, 19, 24, 16, cFuchsia);
+      QL(8, 9, 6, 5, cFuchsia); QL(8, 9, 11, 4, cFuchsia);
+      QL(21, 8, 19, 3, cFuchsia); QL(21, 8, 25, 4, cFuchsia);
+      QL(14, 17, 15, 7, cRed);
+      QR(4, 3, 5, 4, cWhite); QR(26, 10, 27, 11, cWhite);
+      QL(3, 22, 27, 22, cYellow); QR(13, 21, 16, 23, cWhite);
+      QR(2, 21, 4, 23, cYellow); QR(26, 21, 28, 23, cYellow);
     End;
     icMahjong :
     Begin
@@ -14520,7 +14535,7 @@ Const
   cmMstsc = 86; cmFtp = 93; cmSsh = 94; cmPasDev = 95; cmPasDbg = 96;
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
   cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
-  cmNorth = 806; cmGameBase = 810;  { + jeu (GameExe) }
+  cmNorth = 806; cmCorel = 807; cmGameBase = 810;  { + jeu (GameExe) }
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -15000,7 +15015,8 @@ Begin
     (Nm = 'FTPCLI.EXE') Or (Nm = 'SSHCLI.EXE') Or (Nm = 'PASDEV.EXE') Or
     (Nm = 'PASDBG.EXE') Or (Nm = 'WPC.EXE') Or (Nm = 'GITCLI.EXE') Or
     (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE') Or
-    (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE') Or (Nm = 'NC.EXE');
+    (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE') Or (Nm = 'NC.EXE') Or
+    (Nm = 'CORELDRW.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
   For K := 0 To GameN - 1 Do
@@ -15605,7 +15621,7 @@ Begin
     mnStart : MenuCount := 9;
     mnFind : MenuCount := 2;
     mnTools : MenuCount := 6 + KnownCount('S');
-    mnPrograms : MenuCount := 9 + ExeCnt;
+    mnPrograms : MenuCount := 10 + ExeCnt;
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
@@ -15728,49 +15744,55 @@ Begin
       End
       Else If I = 2 Then
       Begin
+        { dessin vectoriel (port de CorailDRAW d'OS2-0) }
+        T := 'CorailDRAW';
+        Cmd := cmCorel; Icon := icCorel;
+      End
+      Else If I = 3 Then
+      Begin
         { tableur (port d'Excelsior d'OS2-0) }
         T := 'Excelsior';
         Cmd := cmExcel; Icon := icSheet;
       End
-      Else If I = 3 Then
+      Else If I = 4 Then
       Begin
         T := L('Explorateur Pasdows', 'Pasdows Explorer',
                'Pasdows-Explorer', 'Esplora risorse Pasdows',
                'Explorador de Pasdows');
         Cmd := cmExplorer; Icon := icExplorer;
       End
-      Else If I = 4 Then
+      Else If I = 5 Then
       Begin
         T := PromptName;
         Cmd := cmPrompt; Icon := icDos;
       End
-      Else If I = 5 Then
+      Else If I = 6 Then
       Begin
         { gestionnaire de fichiers a deux panneaux (port de North
           Commander d'OS2-0) }
         T := 'North Commander';
         Cmd := cmNorth; Icon := icNc;
       End
-      Else If I = 6 Then
+      Else If I = 7 Then
       Begin
         { machines virtuelles (port de Virtualisation d'OS2-0) }
         T := 'Virtualisation';
         Cmd := cmVirtual; Icon := icVirt;
       End
-      Else If I = 7 Then
+      Else If I = 8 Then
       Begin
         { traitement de texte (port de WorDium d'OS2-0) }
         T := 'WorDium';
         Cmd := cmWordium; Icon := icWord;
       End
-      Else If I = 8 Then
+      Else If I = 9 Then
       Begin
         T := '-';
       End
       Else
       Begin
-        T := BaseName(ExePaths^[I - 9]);
-        Cmd := cmExeBase + I - 9; Icon := ExeIcon(T);
+        T := BaseName(ExePaths^[I - 10]);
+        Cmd := cmExeBase + I - 10; Icon := ExeIcon(T);
       End;
     { Programmes, Developer Kit : l'EDI Pascal (WPC), le debogueur,
       l'editeur de pages Web et les clients GitHub et SVN (aussi dans
@@ -16837,6 +16859,8 @@ Begin
   OpenMenu(0, mnW32 + S, Wnds^[W].X + IX, Wnds^[W].Y + MBarY(W) + 19,
            False);
   MBarW := W; MBarOpen := It;
+  { WM_INITMENU : le programme met a jour ses coches (menu redessine) }
+  PostMsgW(W, WM_INITMENU, Wnds^[W].Menu, 0);
   Wnds^[W].NeedNc := True;
 End;
 
@@ -17423,6 +17447,7 @@ Begin
   Else If Nm = 'WORDIUM.EXE' Then ExeIcon := icWord
   Else If Nm = 'EXCELSIO.EXE' Then ExeIcon := icSheet
   Else If Nm = 'NC.EXE' Then ExeIcon := icNc
+  Else If Nm = 'CORELDRW.EXE' Then ExeIcon := icCorel
   Else If Nm = 'APPWIZ.EXE' Then ExeIcon := icAppWiz
   Else If Nm = 'MP3PLAY.EXE' Then ExeIcon := icSound
   Else If Nm = 'CDPLAYER.EXE' Then ExeIcon := icCdPlayer
@@ -23636,6 +23661,7 @@ Begin
     cmWordium : RunSys('WORDIUM.EXE', '', 'WorDium');
     cmExcel : RunSys('EXCELSIO.EXE', '', 'Excelsior');
     cmNorth : RunSys('NC.EXE', '', 'North Commander');
+    cmCorel : RunSys('CORELDRW.EXE', '', 'CorailDRAW');
     cmNetDisc :
       If CtxNetDrv <> #0 Then
       Begin
@@ -26569,6 +26595,12 @@ Begin
       InvalAll(W, True);
     End;
     BM_GETSTATE : KWndProc := Wnds^[W].K1 Or (Wnds^[W].K2 Shl 2);
+    { BM_SETSTATE : bouton enfonce (ou relache) par le programme }
+    $F3 :
+    Begin
+      Wnds^[W].K2 := Ord(WP <> 0);
+      InvalAll(W, True);
+    End;
     WM_LBUTTONDOWN :
       If Wnds^[W].IKind = ikButton Then
       Begin
@@ -36462,6 +36494,15 @@ Begin
   GetMenuStringA := Length(MItemsP^[I].Text);
 End;
 
+{ menus ouverts redessines (coches ou etats changes par WM_INITMENU) }
+Procedure MenusRedraw;
+Var K : LongInt;
+Begin
+  For K := 0 To MenuDepth - 1 Do
+    If (MenuW[K] >= 0) And Wnds^[MenuW[K]].Used Then
+      InvalAll(MenuW[K], True);
+End;
+
 Function CheckMenuItem(H, Id, Flags : LongInt) : LongInt;
 Var M, I : LongInt;
 Begin
@@ -36471,6 +36512,8 @@ Begin
   I := MItemFind(M, Id, Flags);
   If I < 0 Then Exit;
   CheckMenuItem := MItemsP^[I].Flags And MF_CHECKED;
+  If (MItemsP^[I].Flags And MF_CHECKED) <> (Flags And MF_CHECKED) Then
+    MenusRedraw;
   MItemsP^[I].Flags := (MItemsP^[I].Flags And Not MF_CHECKED) Or
                      (Flags And MF_CHECKED);
 End;
@@ -36498,6 +36541,7 @@ Begin
   I := MItemFind(M, Id, Flags);
   If I < 0 Then Exit;
   EnableMenuItem := MItemsP^[I].Flags And 3;
+  If (MItemsP^[I].Flags And 3) <> (Flags And 3) Then MenusRedraw;
   MItemsP^[I].Flags := (MItemsP^[I].Flags And Not 3) Or (Flags And 3);
 End;
 
@@ -36594,6 +36638,9 @@ Begin
   If (M < 0) Or (MItemAt(M, 0) < 0) Then Exit;
   W := WndOf(Hw);
   CloseMenus(0);
+  { comme Windows : la souris n'est plus capturee (le menu la recoit) }
+  CaptureWin := -1;
+  If (CurT <> 0) And (W >= 0) Then SendMsgW(W, WM_INITMENU, H, 0);
   MenuOwnerW := W;
   OpenMenu(0, mnW32 + M, X, Y, (Flags And $20) <> 0);
   If MenuDepth = 0 Then Exit;

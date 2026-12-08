@@ -4066,7 +4066,10 @@ Begin
     End
     Else
     Begin
-      If RedeclOn And (CurScopeLevel = 0) And (Dup >= RedeclFrom) Then
+      { les types locaux des routines sont aussi analyses ici : deux
+        routines peuvent declarer un type local du meme nom (OS2PC) }
+      If RedeclOn And (CurScopeLevel = 0) And (Dup >= RedeclFrom) And
+         Not ((Kind = SK_TYPE) And (SymTab^[Dup]^.Kind = SK_TYPE)) Then
         RedeclNote(Up);
       { procedures imbriquees de meme nom dans des procedures differentes
         (pre-analyse au niveau global ; ProcTab les distingue), nom
