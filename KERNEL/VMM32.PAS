@@ -8479,7 +8479,10 @@ Const
   icWebDev   = 64; icVirt     = 65; icWord     = 66; icSheet    = 67;
   icNc       = 68; icBarbu    = 69; icWar      = 70; icBreakout = 71;
   icMissile  = 72; icInvader  = 73; icL25      = 74; icPinball  = 75;
-  icMahjong  = 76;                  { jeux : meme ordre que GameExe }
+  icMahjong  = 76; icSudoku   = 77; icOthello  = 78; icTileMan  = 79;
+  icHex2048  = 80; icBackgam  = 81; icPoker    = 82; icBillard  = 83;
+  icCheckers = 84; icYahtzee  = 85; icBattle   = 86;
+                                    { jeux : meme ordre que GameExe }
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10148,6 +10151,141 @@ Begin
       QL(7, 23, 13, 26, cWhite); QL(7, 24, 13, 27, cWhite);
       QL(24, 23, 18, 26, cWhite); QL(24, 24, 18, 27, cWhite);
       QD(22, 19, 2, cSilver); QR(25, 4, 25, 29, cGray);
+    End;
+    icSudoku :
+    Begin
+      { Sudoku : grille 9 x 9 (traits epais tous les 3) et chiffres }
+      IFrame(2, 2, 29, 29, cWhite);
+      For I := 1 To 8 Do
+      Begin
+        QR(2 + I * 3, 3, 2 + I * 3, 28, cSilver);
+        QR(3, 2 + I * 3, 28, 2 + I * 3, cSilver);
+      End;
+      QR(10, 3, 11, 28, cNavy); QR(19, 3, 20, 28, cNavy);
+      QR(3, 10, 28, 11, cNavy); QR(3, 19, 28, 20, cNavy);
+      QR(4, 4, 5, 6, cBlack); QR(13, 7, 14, 9, cBlack);
+      QR(22, 4, 23, 6, cBlue); QR(7, 13, 8, 15, cBlue);
+      QR(16, 16, 17, 18, cBlack); QR(25, 22, 26, 24, cBlack);
+      QR(4, 25, 5, 27, cBlue); QR(13, 22, 14, 24, cBlack);
+    End;
+    icOthello :
+    Begin
+      { Othello : damier vert et quatre pions noirs et blancs }
+      IFrame(1, 1, 30, 30, cGreen);
+      For I := 1 To 3 Do
+      Begin
+        QR(1 + I * 7, 2, 1 + I * 7, 29, cBlack);
+        QR(2, 1 + I * 7, 29, 1 + I * 7, cBlack);
+      End;
+      QD(12, 12, 3, cWhite); QD(19, 19, 3, cWhite);
+      QD(19, 12, 3, cBlack); QD(12, 19, 3, cBlack);
+      QC(12, 12, 3, cBlack); QC(19, 19, 3, cBlack);
+      QD(5, 26, 2, cBlack); QD(26, 5, 2, cWhite);
+    End;
+    icTileMan :
+    Begin
+      { TileMan : territoire conquis (sarcelle), trace et boules }
+      IFrame(1, 2, 30, 29, cNavy);
+      QR(2, 3, 29, 6, cTeal); QR(2, 3, 5, 28, cTeal);
+      QR(2, 25, 29, 28, cTeal); QR(26, 3, 29, 28, cTeal);
+      QR(6, 7, 14, 15, cTeal);
+      QR(15, 10, 15, 20, cYellow); QR(15, 20, 21, 20, cYellow);
+      QR(20, 19, 22, 21, cWhite);
+      QD(21, 11, 2, cRed); QD(10, 21, 2, cRed);
+    End;
+    icHex2048 :
+    Begin
+      { Hex 2048 : tuiles hexagonales (nid d'abeilles) }
+      QD(10, 9, 6, cYellow); QC(10, 9, 6, cOlive);
+      QD(22, 9, 6, cCream); QC(22, 9, 6, cOlive);
+      QD(16, 20, 6, cRed); QC(16, 20, 6, cMaroon);
+      QD(4, 20, 4, cSilver); QD(28, 20, 4, cSilver);
+      QR(14, 18, 18, 18, cWhite); QR(18, 18, 18, 20, cWhite);
+      QR(14, 20, 18, 20, cWhite); QR(14, 20, 14, 22, cWhite);
+      QR(14, 22, 18, 22, cWhite);
+    End;
+    icBackgam :
+    Begin
+      { Backgammon : plateau, fleches alternees, dames et barre }
+      IFrame(1, 3, 30, 28, cOlive);
+      QR(2, 4, 29, 27, cCream); QR(15, 4, 16, 27, cOlive);
+      For I := 0 To 5 Do
+        If Odd(I) Then
+        Begin
+          QL(3 + I * 2, 4, 3 + I * 2, 10, cBlue);
+          QL(18 + I * 2, 27, 18 + I * 2, 21, cBlue);
+        End
+        Else
+        Begin
+          QL(3 + I * 2, 4, 3 + I * 2, 12, cRed);
+          QL(18 + I * 2, 27, 18 + I * 2, 19, cRed);
+        End;
+      QD(6, 24, 2, cBlack); QD(10, 24, 2, cBlack);
+      QD(22, 7, 2, cWhite); QC(22, 7, 2, cBlack);
+      QD(26, 7, 2, cWhite); QC(26, 7, 2, cBlack);
+    End;
+    icPoker :
+    Begin
+      { Poker : deux cartes (as de pique, roi) et un jeton rouge }
+      IFrame(3, 3, 17, 24, cWhite);
+      QD(8, 11, 2, cBlack); QD(12, 11, 2, cBlack);
+      For I := 0 To 3 Do QR(10 - I, 6 + I, 10 + I, 6 + I, cBlack);
+      QR(10, 11, 10, 15, cBlack);
+      IFrame(12, 6, 26, 27, cWhite);
+      QR(15, 9, 23, 11, cYellow); QR(16, 14, 22, 20, cRed);
+      QD(23, 25, 6, cRed); QC(23, 25, 6, cMaroon);
+      QD(23, 25, 3, cWhite); QD(23, 25, 2, cRed);
+    End;
+    icBillard :
+    Begin
+      { Billard : tapis vert, bande, poches, boules et queue }
+      IFrame(1, 5, 30, 26, cMaroon);
+      QR(3, 7, 28, 24, cGreen);
+      QD(3, 7, 1, cBlack); QD(28, 7, 1, cBlack); QD(3, 24, 1, cBlack);
+      QD(28, 24, 1, cBlack); QD(15, 7, 1, cBlack); QD(15, 24, 1, cBlack);
+      QD(19, 14, 2, cYellow); QD(22, 12, 2, cRed); QD(22, 16, 2, cBlue);
+      QD(25, 14, 2, cBlack); QD(9, 17, 2, cWhite);
+      QL(1, 24, 7, 19, cCream); QL(1, 25, 7, 20, cCream);
+    End;
+    icCheckers :
+    Begin
+      { Checkers : damier rouge et noir, pions rouges et noirs (dame) }
+      For I := 0 To 15 Do
+        If Odd(I + I Div 4) Then
+          QR(2 + (I Mod 4) * 7, 2 + (I Div 4) * 7, 8 + (I Mod 4) * 7,
+             8 + (I Div 4) * 7, cBlack)
+        Else QR(2 + (I Mod 4) * 7, 2 + (I Div 4) * 7, 8 + (I Mod 4) * 7,
+                8 + (I Div 4) * 7, cRed);
+      QD(12, 5, 2, cMaroon); QC(12, 5, 2, cWhite);
+      QD(26, 5, 2, cMaroon); QC(26, 5, 2, cWhite);
+      QD(5, 26, 2, cGray); QC(5, 26, 2, cWhite);
+      QD(19, 19, 2, cGray); QC(19, 19, 2, cYellow);
+    End;
+    icYahtzee :
+    Begin
+      { Yahtzee : deux des (cinq et trois) et le gobelet }
+      IFrame(2, 12, 15, 25, cWhite);
+      QD(5, 15, 1, cBlack); QD(12, 15, 1, cBlack); QD(8, 18, 1, cBlack);
+      QD(5, 22, 1, cBlack); QD(12, 22, 1, cBlack);
+      IFrame(17, 16, 29, 28, cWhite);
+      QD(20, 19, 1, cRed); QD(23, 22, 1, cRed); QD(26, 25, 1, cRed);
+      For I := 0 To 9 Do QR(17 + I Div 3, 2 + I, 28 - I Div 3, 2 + I, cMaroon);
+      QR(17, 2, 28, 3, cRed);
+    End;
+    icBattle :
+    Begin
+      { Bataille navale : mer quadrillee, navire, tir manque et touche }
+      IFrame(1, 1, 30, 30, cBlue);
+      For I := 1 To 4 Do
+      Begin
+        QR(1 + I * 6, 2, 1 + I * 6, 29, cNavy);
+        QR(2, 1 + I * 6, 29, 1 + I * 6, cNavy);
+      End;
+      QR(8, 15, 24, 18, cSilver); QR(10, 12, 16, 14, cGray);
+      QR(18, 13, 19, 14, cGray); QL(8, 18, 10, 20, cGray);
+      QR(10, 19, 22, 20, cGray);
+      QD(5, 5, 2, cWhite); QD(26, 9, 2, cWhite);
+      QD(14, 16, 2, cRed); QD(14, 16, 1, cYellow);
     End;
     icMahjong :
     Begin
@@ -14716,10 +14854,17 @@ Var
 { Jeux (ports Win32 des jeux d'OS2-0) du menu Accessoires > Jeux, dans
   l'ordre des icones icBarbu... }
 Const
-  GameN = 8;
+  GameN = 18;
   GameExe : Array[0..GameN - 1] Of String[12] = ('BARBU.EXE',
     'BATAILLE.EXE', 'BREAKOUT.EXE', 'MISSILE.EXE', 'INVADERS.EXE',
-    'L25.EXE', 'PINBALL.EXE', 'MAHJONGG.EXE');
+    'L25.EXE', 'PINBALL.EXE', 'MAHJONGG.EXE', 'SUDOKU.EXE', 'OTHELLO.EXE',
+    'TILEMAN.EXE', 'HEX2048.EXE', 'BACKGAM.EXE', 'POKER.EXE',
+    'BILLARD.EXE', 'CHECKERS.EXE', 'YATHZEE.EXE', 'BATTLE.EXE');
+  { menu Jeux par ordre alphabetique : numero dans GameExe, ou -1
+    Echecs, -2 FreeCell, -3 Solitaire }
+  GameMenuN = GameN + 3;
+  GameMenu : Array[0..GameMenuN - 1] Of LongInt = (12, 0, 1, 17, 14, 2,
+    15, 3, -1, -2, 11, 4, 5, 6, 7, 9, 13, -3, 8, 10, 16);
 
 Function GameTitle(K : LongInt) : String;
 Begin
@@ -14737,6 +14882,18 @@ Begin
     6 : GameTitle := L('Machine '#133' boule', 'Pinball', 'Flipper',
                        'Flipper', 'Pinball');
     7 : GameTitle := 'Mahjong';
+    8 : GameTitle := 'Sudoku';
+    9 : GameTitle := 'Othello';
+    10 : GameTitle := 'TileMan';
+    11 : GameTitle := 'Hex 2048';
+    12 : GameTitle := 'Backgammon';
+    13 : GameTitle := 'Poker';
+    14 : GameTitle := L('Billard', 'Billiards', 'Billard', 'Biliardo',
+                        'Billar');
+    15 : GameTitle := L('Checkers', 'Checkers', 'Dame', 'Dama', 'Damas');
+    16 : GameTitle := 'Yahtzee';
+    17 : GameTitle := L('Bataille navale', 'Battleship', 'Schiffe versenken',
+                        'Battaglia navale', 'Batalla naval');
   Else
     GameTitle := 'Barbu';
   End;
@@ -15452,7 +15609,7 @@ Begin
     mnAccess : MenuCount := 11;
     mnComm : MenuCount := 1;
     mnDevKit : MenuCount := 5;
-    mnGames : MenuCount := 3 + GameN;
+    mnGames : MenuCount := GameMenuN;
     mnMedia : MenuCount := 3 + KnownCount('M');
     mnInet : MenuCount := 5 + KnownCount('I');
     mnSettings : MenuCount := 10;
@@ -15715,27 +15872,28 @@ Begin
       Cmd := cmMstsc; Icon := icRdp;
     End;
     mnGames :
-      { ordre alphabetique : 4 jeux, Echecs, FreeCell, 4 jeux, Solitaire }
-      If I = 4 Then
       Begin
-        T := L(#144'checs', 'Chess', 'Schach', 'Scacchi', 'Ajedrez');
-        Cmd := cmChess; Icon := icChess;
-      End
-      Else If I = 5 Then
-      Begin
-        T := 'FreeCell';
-        Cmd := cmFreeCell; Icon := icCards;
-      End
-      Else If I >= 10 Then
-      Begin
-        T := L('Solitaire', 'Solitaire', 'Solit'#132'r', 'Solitario',
-               'Solitario');
-        Cmd := cmSol; Icon := icSolitair;
-      End
-      Else
-      Begin
-        K := I - Ord(I > 5) * 2;
-        T := GameTitle(K); Cmd := cmGameBase + K; Icon := icBarbu + K;
+        K := GameMenu[I];             { ordre alphabetique (GameMenu) }
+        If K = -1 Then
+        Begin
+          T := L(#144'checs', 'Chess', 'Schach', 'Scacchi', 'Ajedrez');
+          Cmd := cmChess; Icon := icChess;
+        End
+        Else If K = -2 Then
+        Begin
+          T := 'FreeCell';
+          Cmd := cmFreeCell; Icon := icCards;
+        End
+        Else If K = -3 Then
+        Begin
+          T := L('Solitaire', 'Solitaire', 'Solit'#132'r', 'Solitario',
+                 'Solitario');
+          Cmd := cmSol; Icon := icSolitair;
+        End
+        Else
+        Begin
+          T := GameTitle(K); Cmd := cmGameBase + K; Icon := icBarbu + K;
+        End;
       End;
     mnMedia :
       If I = 0 Then

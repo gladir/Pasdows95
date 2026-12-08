@@ -2583,9 +2583,10 @@ Begin
     (Pascal Developer, Pasdows Debugger, compilateur WPC), la
     Virtualisation (VIRTUAL.EXE), WorDium, Excelsior, North
     Commander (NC.EXE) et les jeux d'OS2-0 (Barbu, Bataille,
-    Casse-Brique, Missiles, Invasion, L25, Machine a boule, Mahjong)
-    sont toujours installes ; le morceau d'exemple suit les sons du
-    systeme }
+    Casse-Brique, Missiles, Invasion, L25, Machine a boule, Mahjong,
+    Sudoku, Othello, TileMan, Hex 2048, Backgammon, Poker, Billard,
+    Checkers, Yahtzee, Bataille navale) sont toujours installes ; le
+    morceau d'exemple suit les sons du systeme }
   If (N = 'AURORE.MP3') And Not CompSnd Then Exit;
   If (E = '.EXE') And (N <> 'COMMAND.EXE') And (N <> 'PAINT.EXE') And
      (N <> 'CALC.EXE') And (N <> 'TASKMGR.EXE') And (N <> 'DXDIAG.EXE') And
@@ -2605,7 +2606,12 @@ Begin
      (N <> 'NC.EXE') And (N <> 'BARBU.EXE') And (N <> 'BATAILLE.EXE') And
      (N <> 'BREAKOUT.EXE') And (N <> 'MISSILE.EXE') And
      (N <> 'INVADERS.EXE') And (N <> 'L25.EXE') And
-     (N <> 'PINBALL.EXE') And (N <> 'MAHJONGG.EXE') And Not CompEx Then
+     (N <> 'PINBALL.EXE') And (N <> 'MAHJONGG.EXE') And
+     (N <> 'SUDOKU.EXE') And (N <> 'OTHELLO.EXE') And
+     (N <> 'TILEMAN.EXE') And (N <> 'HEX2048.EXE') And
+     (N <> 'BACKGAM.EXE') And (N <> 'POKER.EXE') And
+     (N <> 'BILLARD.EXE') And (N <> 'CHECKERS.EXE') And
+     (N <> 'YATHZEE.EXE') And (N <> 'BATTLE.EXE') And Not CompEx Then
     Exit;
   WantFile := True;
 End;

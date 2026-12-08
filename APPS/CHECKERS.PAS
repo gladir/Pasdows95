@@ -1,0 +1,2339 @@
+{ @author: Sylvain Maltais (support@gladir.com)
+  @created: 2026, 2026 (Pasdows 95)
+  @website(https://www.gladir.com/pasdows95)
+  @abstract(Target: WPC -CW32)
+  @description: CHECKERS - jeu de dames anglaises (checkers) pour le
+                Presentation Manager d'OS/2-0 (dossier Jeux du bureau).
+}
+
+Program CHECKERS;
+
+{$APPTYPE GUI}
+{$R-,S-,I-}
+
+{ Compilation : WPC -CW32 APPS\CHECKERS.PAS CHECKERS.EXE   (Pasdows 95)
+
+  Portage pour Windows 95 du jeu du Presentation Manager CHECKERS.PAS du
+  projet OS2-0 : le code du jeu est inchange ; les fonctions de PM
+  qu'il appelle sont reecrites sur USER32, GDI32 et KERNEL32 (voir la
+  couche PM -> Win32 plus bas).
+
+  Portage vers OS/2-0 du prototype CHECKERS.PAS du depot 7iles (Turbo
+  Pascal et BGI, deux curseurs au clavier, historique des coups) : fenetre
+  de Presentation Manager avec menus, souris, panneau des pions et des
+  coups, barre d'etat et apparence d'OS/2.
+
+  Regles des dames anglaises (checkers), sur les cases foncees d'un damier
+  de 8 x 8 : un pion avance d'une case en diagonale ; il prend en sautant
+  par-dessus un pion adverse voisin (vers l'avant seulement), et continue
+  tant qu'il peut prendre (rafle). La prise est obligatoire. Un pion qui
+  atteint la derniere rangee devient une dame (couronne), qui avance et
+  prend dans les quatre directions, d'une case a la fois. On perd quand on
+  n'a plus de pion ou plus de coup ; 40 coups de chaque cote sans prise ni
+  pion avance : partie nulle. Le prototype ne connaissait ni la prise
+  obligatoire ni les rafles, et les dames ne prenaient pas.
+
+  Vous jouez les blancs (en bas) contre l'ordinateur (rouges), qui
+  cherche ses coups par alpha-beta (Facile, Moyen, Difficile), ou a deux
+  joueurs. Comme dans le prototype, on choisit qui commence (menu Partie).
+  Souris : cliquer un de ses pions puis une case marquee d'un point ; une
+  rafle se joue d'un clic sur sa case d'arrivee. Clavier : fleches, Entree
+  ou Espace (choisir puis jouer), Echap, Ctrl+Z (annuler), F2 (nouvelle
+  partie), F1 (regles). Coups notes comme le prototype (colonne A a H,
+  rangee 1 a 8 depuis le haut ; x pour une prise).
+  Parametres : /SEED:n ; /AUTO (l'ordinateur joue les deux couleurs). }
+
+Const
+  WM_SIZE = $0007; WM_COMMAND = $0020; WM_PAINT = $0023; WM_TIMER = $0024; WM_CLOSE = $0029; WM_QUIT = $002A;
+  WM_BUTTON1DOWN = $0071; WM_CHAR = $007A;
+  FCF_TITLEBAR = 1; FCF_SYSMENU = 2; FCF_MINBUTTON = $10; FCF_DLGBORDER = $100; FCF_TASKLIST = $800;
+  HWND_DESKTOP = 1; HWND_TOP = 3;
+  SWP_SIZE = 1; SWP_MOVE = 2; SWP_ZORDER = 4; SWP_SHOW = 8; SWP_ACTIVATE = $80;
+  MIS_TEXT = 1; MIS_SEPARATOR = 4; MIS_SUBMENU = $10; MIA_CHECKED = $2000; MIA_DISABLED = $4000;
+  MM_SETITEMATTR = $0192;
+  MB_OK = 0; MB_YESNO = 4; MB_INFORMATION = $30; MB_QUERY = $10; MB_MOVEABLE = $4000; MBID_YES = 6;
+  KC_CHAR = 1; KC_VIRTUALKEY = 2; KC_CTRL = $10; KC_ALT = $20; KC_KEYUP = $40;
+  VK_NEWLINE = $08; VK_ESC = $0F; VK_SPACE = $10; VK_LEFT = $15; VK_UP = $16; VK_RIGHT = $17; VK_DOWN = $18;
+  VK_ENTER = $1E; VK_F1 = $20; VK_F2 = $21;
+  CLR_WHITE = -2; CLR_BLACK = -1; CLR_BLUE = 1; CLR_RED = 2; CLR_PINK = 3; CLR_GREEN = 4; CLR_CYAN = 5;
+  CLR_YELLOW = 6; CLR_DARKGRAY = 8; CLR_DARKBLUE = 9; CLR_DARKRED = 10; CLR_DARKGREEN = 12;
+  CLR_DARKCYAN = 13; CLR_BROWN = 14; CLR_PALEGRAY = 15;
+  CM_NEW = 101; CM_UNDO = 102; CM_CPUFIRST = 103; CM_QUIT = 104;
+  CM_VSCPU = 111; CM_TWO = 112;
+  CM_EASY = 121; CM_MEDIUM = 122; CM_HARD = 123;
+  CM_RULES = 301; CM_ABOUT = 302;
+  { pieces : pions et dames blancs (vous), rouges (l'ordinateur) }
+  SW = 1; SR = 2;
+  WMan = 1; WKing = 2; RMan = 3; RKing = 4; Gone = 9;
+  { disposition (zone client, Y vers le bas) }
+  Cell = 46; GX = 14; GY = 12; Rad = 17;
+  PnX = 404; PW = 196;
+  CWant = 612; CHWant = 412;
+  { recherche }
+  MaxPly = 12; MaxM = 40; MaxP = 10;
+  MaxHist = 200;
+  Inf = 1000000;
+
+Type
+  TBd = Array[0..63] Of LongInt;
+
+Var
+  Hab, Hmq, Frame, Client, Dummy, CW, CH, Hps : LongInt;
+  Bd : TBd;
+  Turn, Mode, Level, CpuFirst, Sel, SelC, LastF, LastT, Over, Thinking, Seed, AutoAll, NoProg, NMoves : LongInt;
+  { coups generes, par profondeur }
+  GN : Array[0..MaxPly] Of LongInt;
+  GLen : Array[0..(MaxPly + 1) * MaxM - 1] Of LongInt;
+  GPath, GCap : Array[0..(MaxPly + 1) * MaxM * MaxP - 1] Of LongInt;
+  TPath, TCap : Array[0..MaxP] Of LongInt;
+  { historique (annuler) et liste des coups }
+  Hist : Array[0..MaxHist - 1] Of TBd;
+  HTurn, HNoProg, HLastF, HLastT : Array[0..MaxHist - 1] Of LongInt;
+  NHist : LongInt;
+  MoveTxt : Array[0..MaxHist - 1] Of String[24];
+  Msg : String;
+  NameZ, NameZ2, TxtBuf : Array[0..1023] Of Byte;
+  MenuT : Array[0..1023] Of Byte;
+  MenuLen : LongInt;
+  Font : Array[0..4095] Of Byte;
+  FontH : LongInt;
+  Qmsg : Array[0..7] Of LongInt;
+
+
+{ ==================================================================== }
+{ Couche PM -> Win32 : les fonctions du Presentation Manager utilisees  }
+{ par le jeu, reecrites sur USER32, GDI32 et KERNEL32                   }
+{ ==================================================================== }
+{ Le code du jeu est celui d'OS2-0, inchange : il appelle WinXxx, GpiXxx,
+  DosGetDateTime, VioGetFont et KbdGetStatus comme sous OS/2. Ici :
+
+  - une seule fenetre : le cadre (Frame) et la zone client (Client) sont
+    la meme fenetre de Windows ; sa procedure (PmwProc) traduit les
+    messages de Windows en messages de PM (WM_PAINT 23h, WM_CHAR 7Ah,
+    WM_BUTTON1DOWN 71h, WM_TIMER 24h, WM_COMMAND 20h...) pour la
+    procedure du jeu (MainProc) ; ce que le jeu laisse a WinDefWindowProc
+    revient a DefWindowProcA (Alt+F4, F10, lettres soulignees des menus) ;
+  - clavier : WM_KEYDOWN des touches sans caractere (fleches, F1 a F12...)
+    et WM_CHAR deviennent WM_CHAR de PM (KC_VIRTUALKEY, KC_CHAR,
+    KC_SCANCODE, KC_SHIFT, KC_CTRL, KC_ALT, KC_KEYUP, codes VK_ de PM) ;
+  - coordonnees : origine de PM en bas a gauche, convertie avec la
+    hauteur de la zone client ; rectangles de PM (bords droit et haut
+    exclus) ;
+  - couleurs CLR_ : la palette VGA du PM d'OS2-0 (CLR_BLUE 5555FFh...),
+    valeurs RVB au-dela de 15 ;
+  - menus : le gabarit en memoire de WinCreateMenu (MENUTEMPLATE) devient
+    une barre de menus (CreateMenu, AppendMenuA), ~ devient & ;
+    MM_SETITEMATTR coche ou grise un article ;
+  - GpiBox, GpiLine, GpiMove, GpiSetColor : RoundRect, Rectangle,
+    MoveToEx, LineTo ; WinDrawText : police OEM 8 x 16 (Terminal), comme
+    l'ecran de PM ; GpiDrawBits : StretchDIBits (en-tete BITMAPINFO2
+    converti en BITMAPINFOHEADER) ;
+  - VioGetFont : police 8 x 16 dessinee une fois par GDI (police OEM) et
+    relue point par point ;
+  - KbdGetStatus : etat des touches Maj, Ctrl et Alt (gauche et droite) ;
+  - textes en page 437 ; titre, menus et boites de message convertis en
+    ANSI sous Windows (passes tels quels sous Pasdows 95, qui affiche les
+    programmes de WPC avec la police de l'ecran). }
+
+Type
+  PmwPB = ^Byte;
+  PmwPL = ^LongInt;
+
+Var
+  PmwDummy, PmwInst, PmwWnd, PmwMenu, PmwCH, PmwStyle, PmwOem : LongInt;
+  PmwCurX, PmwCurY, PmwClr, PmwFontH, PmwNullBr : LongInt;
+  PmwDef, PmwInPaint : Boolean;
+  PmwPmMsg : LongInt;
+  PmwMsg : Array[0..7] Of LongInt;
+  PmwPs : Array[0..15] Of LongInt;
+  PmwZ, PmwZ2 : Array[0..1023] Of Byte;
+  PmwBmi : Array[0..40 + 1024 - 1] Of Byte;
+  PmwFont : Array[0..4095] Of Byte;
+  PmwFontOk : Boolean;
+  PmwPenC, PmwPenH, PmwBrC, PmwBrH : Array[0..15] Of LongInt;
+  PmwPenN, PmwBrN : LongInt;
+  PmwOA : Array[0..255] Of Byte;
+  PmwOAOk : Boolean;
+  PmwWav : Array[0..1, 0..65536 + 44 - 1] Of Byte;
+  PmwWavN : LongInt;
+
+Function XwGetModuleHandleA(P : LongInt) : LongInt; stdcall;
+  external 'kernel32.dll' name 'GetModuleHandleA';
+Procedure XwGetLocalTime(P : LongInt); stdcall;
+  external 'kernel32.dll' name 'GetLocalTime';
+Function XwRegOpenKeyExA(K, Sub, Opt, Sam, PRes : LongInt) : LongInt; stdcall;
+  external 'advapi32.dll' name 'RegOpenKeyExA';
+Function XwRegQueryValueExA(K, Name, Res, PTyp, Data, PLen : LongInt) : LongInt; stdcall;
+  external 'advapi32.dll' name 'RegQueryValueExA';
+Function XwRegCloseKey(K : LongInt) : LongInt; stdcall;
+  external 'advapi32.dll' name 'RegCloseKey';
+Function XwRegisterClassA(P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'RegisterClassA';
+Function XwCreateWindowExA(Ex, Cls, Title, Style, X, Y, W, H, Par, Menu, Inst, Param : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'CreateWindowExA';
+Function XwDestroyWindow(H : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'DestroyWindow';
+Function XwShowWindow(H, N : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'ShowWindow';
+Function XwSetWindowPos(H, A, X, Y, W, Hh, F : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetWindowPos';
+Function XwGetWindowRect(H, P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'GetWindowRect';
+Function XwDefWindowProcA(H, Msg, WP, LP : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'DefWindowProcA';
+Function XwGetMessageA(P, H, F, L : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'GetMessageA';
+Function XwTranslateMessage(P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'TranslateMessage';
+Function XwDispatchMessageA(P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'DispatchMessageA';
+Procedure XwPostQuitMessage(Code : LongInt); stdcall;
+  external 'user32.dll' name 'PostQuitMessage';
+Function XwPostMessageA(H, Msg, WP, LP : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'PostMessageA';
+Function XwSendMessageA(H, Msg, WP, LP : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SendMessageA';
+Function XwBeginPaint(H, P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'BeginPaint';
+Function XwEndPaint(H, P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'EndPaint';
+Function XwGetDC(H : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'GetDC';
+Function XwReleaseDC(H, Dc : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'ReleaseDC';
+Function XwInvalidateRect(H, P, Erase : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'InvalidateRect';
+Function XwGetClientRect(H, P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'GetClientRect';
+Function XwAdjustWindowRectEx(P, Style, Menu, Ex : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'AdjustWindowRectEx';
+Function XwSetFocus(H : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetFocus';
+Function XwGetActiveWindow : LongInt; stdcall;
+  external 'user32.dll' name 'GetActiveWindow';
+Function XwSetForegroundWindow(H : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetForegroundWindow';
+Function XwSetTimer(H, Id, Ms, Proc : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetTimer';
+Function XwKillTimer(H, Id : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'KillTimer';
+Function XwMessageBoxA(H, Text, Cap, Typ : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'MessageBoxA';
+Function XwMessageBeep(T : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'MessageBeep';
+Function XwCreateMenu : LongInt; stdcall;
+  external 'user32.dll' name 'CreateMenu';
+Function XwCreatePopupMenu : LongInt; stdcall;
+  external 'user32.dll' name 'CreatePopupMenu';
+Function XwAppendMenuA(M, Flags, Id, Text : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'AppendMenuA';
+Function XwSetMenu(H, M : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetMenu';
+Function XwDrawMenuBar(H : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'DrawMenuBar';
+Function XwCheckMenuItem(M, Id, Flags : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'CheckMenuItem';
+Function XwEnableMenuItem(M, Id, Flags : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'EnableMenuItem';
+Function XwGetSystemMetrics(I : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'GetSystemMetrics';
+Function XwLoadCursorA(I, N : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'LoadCursorA';
+Function XwGetKeyState(K : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'GetKeyState';
+Function XwSetWindowTextA(H, P : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetWindowTextA';
+Function XwSetCapture(H : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'SetCapture';
+Function XwReleaseCapture : LongInt; stdcall;
+  external 'user32.dll' name 'ReleaseCapture';
+Function XwGetFocus : LongInt; stdcall;
+  external 'user32.dll' name 'GetFocus';
+Function XwGetEnvironmentVariableA(Name, Buf, N : LongInt) : LongInt; stdcall;
+  external 'kernel32.dll' name 'GetEnvironmentVariableA';
+Function XwFillRect(Dc, P, Br : LongInt) : LongInt; stdcall;
+  external 'user32.dll' name 'FillRect';
+Function XwCreateCompatibleDC(Dc : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'CreateCompatibleDC';
+Function XwCreateCompatibleBitmap(Dc, W, H : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'CreateCompatibleBitmap';
+Function XwDeleteDC(Dc : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'DeleteDC';
+Function XwDeleteObject(H : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'DeleteObject';
+Function XwCreateSolidBrush(C : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'CreateSolidBrush';
+Function XwCreatePen(Style, W, C : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'CreatePen';
+Function XwGetStockObject(I : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'GetStockObject';
+Function XwCreateFontA(H, W, Esc, Ori, Wt, It, Un, St, Cs, Op, Cp, Q, Pf, Face : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'CreateFontA';
+Function XwSelectObject(Dc, Obj : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'SelectObject';
+Function XwTextOutA(Dc, X, Y, P, N : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'TextOutA';
+Function XwSetTextColor(Dc, C : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'SetTextColor';
+Function XwSetBkColor(Dc, C : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'SetBkColor';
+Function XwSetBkMode(Dc, M : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'SetBkMode';
+Function XwRoundRect(Dc, L, T, R, B, W, H : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'RoundRect';
+Function XwRectangle(Dc, L, T, R, B : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'Rectangle';
+Function XwMoveToEx(Dc, X, Y, P : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'MoveToEx';
+Function XwLineTo(Dc, X, Y : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'LineTo';
+Function XwSetPixel(Dc, X, Y, C : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'SetPixel';
+Function XwGetPixel(Dc, X, Y : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'GetPixel';
+Function XwPlaySoundA(S, M, F : LongInt) : LongInt; stdcall;
+  external 'winmm.dll' name 'PlaySoundA';
+Function XwStretchDIBits(Dc, X, Y, W, H, SX, SY, SW, SH, Bits, Bmi, Usage, Rop : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'StretchDIBits';
+
+Function MainProc(H, Msg, Mp1, Mp2 : LongInt) : LongInt; Forward;
+
+Function PmwRdB(A : LongInt) : LongInt;
+Var Q : PmwPB;
+Begin
+  Q := Pointer(A);
+  PmwRdB := Q^;
+End;
+
+Function PmwRdW(A : LongInt) : LongInt;
+Begin
+  PmwRdW := PmwRdB(A) Or (PmwRdB(A + 1) Shl 8);
+End;
+
+Function PmwRdL(A : LongInt) : LongInt;
+Var Q : PmwPL;
+Begin
+  Q := Pointer(A);
+  PmwRdL := Q^;
+End;
+
+Procedure PmwWrB(A, V : LongInt);
+Var Q : PmwPB;
+Begin
+  Q := Pointer(A);
+  Q^ := V And 255;
+End;
+
+Procedure PmwWrW(A, V : LongInt);
+Begin
+  PmwWrB(A, V); PmwWrB(A + 1, V Shr 8);
+End;
+
+Procedure PmwWrL(A, V : LongInt);
+Var Q : PmwPL;
+Begin
+  Q := Pointer(A);
+  Q^ := V;
+End;
+
+{ chaine terminee par 0 (au plus N caracteres si N >= 0) }
+Function PmwStr(A, N : LongInt) : String;
+Var S : String; C : LongInt;
+Begin
+  S := '';
+  If A <> 0 Then
+    While (Length(S) < 255) And ((N < 0) Or (Length(S) < N)) Do
+    Begin
+      C := PmwRdB(A + Length(S));
+      If (N < 0) And (C = 0) Then Break;
+      S := S + Chr(C);
+    End;
+  PmwStr := S;
+End;
+
+Function PmwPutZ(A : LongInt; S : String) : LongInt;
+Var K : LongInt;
+Begin
+  For K := 1 To Length(S) Do PmwWrB(A + K - 1, Ord(S[K]));
+  PmwWrB(A + Length(S), 0);
+  PmwPutZ := A;
+End;
+
+{ page 437 -> ANSI sous Windows (tel quel sous Pasdows 95) }
+Const
+  PmwAnsiOem : Array[128..255] Of Byte = (
+    69, 63, 44, 102, 34, 46, 197, 206, 94, 63, 83, 60, 79, 63, 90, 63, 63,
+    39, 39, 34, 34, 249, 45, 45, 126, 159, 115, 62, 111, 63, 122, 89, 255,
+    173, 155, 156, 63, 157, 124, 21, 34, 169, 166, 174, 170, 45, 158, 196,
+    248, 241, 253, 51, 39, 230, 20, 250, 44, 49, 167, 175, 172, 171, 63, 168,
+    65, 65, 65, 65, 142, 143, 146, 128, 69, 144, 69, 69, 73, 73, 73, 73, 68,
+    165, 79, 79, 79, 79, 153, 120, 79, 85, 85, 85, 154, 89, 63, 225, 133,
+    160, 131, 97, 132, 134, 145, 135, 138, 130, 136, 137, 141, 161, 140, 139,
+    63, 164, 149, 162, 147, 111, 148, 246, 111, 151, 163, 150, 129, 121, 63,
+    152);
+  { CLR_ 0 a 15 -> couleur VGA du PM d'OS2-0, en COLORREF (00BBGGRR) }
+  PmwClrTab : Array[0..15] Of LongInt = ($AAAAAA, $FF5555, $5555FF, $FF55FF,
+    $55FF55, $FFFF55, $55FFFF, $000000, $555555, $AA0000, $0000AA, $AA00AA,
+    $00AA00, $AAAA00, $0055AA, $AAAAAA);
+
+Function PmwWin(S : String) : String;
+Var K, C : LongInt;
+Begin
+  If PmwOem = 0 Then
+  Begin
+    If Not PmwOAOk Then
+    Begin
+      For K := 0 To 255 Do PmwOA[K] := K;
+      For K := 128 To 159 Do PmwOA[K] := Ord('?');
+      For C := 255 DownTo 160 Do
+        If PmwAnsiOem[C] >= 128 Then PmwOA[PmwAnsiOem[C]] := C;
+      PmwOAOk := True;
+    End;
+    For K := 1 To Length(S) Do
+      If Ord(S[K]) >= 128 Then S[K] := Chr(PmwOA[Ord(S[K])]);
+  End;
+  PmwWin := S;
+End;
+
+{ Pasdows 95 (ProductName du registre) : textes en page 437 }
+Procedure PmwDetect;
+Var K, T, N : LongInt; B : Array[0..63] Of Byte; S : String;
+Begin
+  PmwOem := 0;
+  K := 0;
+  If XwRegOpenKeyExA(LongInt($80000002), PmwPutZ(LongInt(@PmwZ), 'Software\Microsoft\Windows\CurrentVersion'),
+                     0, $20019, LongInt(@K)) <> 0 Then Exit;
+  N := 63; T := 0; B[0] := 0;
+  If XwRegQueryValueExA(K, PmwPutZ(LongInt(@PmwZ), 'ProductName'), 0, LongInt(@T), LongInt(@B),
+                        LongInt(@N)) = 0 Then
+  Begin
+    B[63] := 0;
+    S := '';
+    T := 0;
+    While (T < 7) And (B[T] <> 0) Do Begin S := S + UpCase(Chr(B[T])); Inc(T); End;
+    If S = 'PASDOWS' Then PmwOem := 1;
+  End;
+  PmwDummy := XwRegCloseKey(K);
+End;
+
+{ couleur de PM -> COLORREF }
+Function PmwRgb(C : LongInt) : LongInt;
+Begin
+  If C = -1 Then PmwRgb := 0
+  Else If C = -2 Then PmwRgb := $FFFFFF
+  Else If (C >= 0) And (C <= 15) Then PmwRgb := PmwClrTab[C]
+  Else If C > 15 Then
+    PmwRgb := ((C Shr 16) And 255) Or (C And $FF00) Or ((C And 255) Shl 16)
+  Else PmwRgb := 0;
+End;
+
+{ plumes et pinceaux (petites antememoires par couleur) }
+Function PmwPen(C : LongInt) : LongInt;
+Var I, Old : LongInt;
+Begin
+  C := PmwRgb(C);
+  For I := 0 To 15 Do
+    If (PmwPenH[I] <> 0) And (PmwPenC[I] = C) Then Begin PmwPen := PmwPenH[I]; Exit; End;
+  I := PmwPenN; PmwPenN := (PmwPenN + 1) And 15;
+  Old := PmwPenH[I];
+  PmwPenC[I] := C; PmwPenH[I] := XwCreatePen(0, 1, C);
+  If Old <> 0 Then PmwDummy := XwDeleteObject(Old);
+  PmwPen := PmwPenH[I];
+End;
+
+Function PmwBrush(C : LongInt) : LongInt;
+Var I, Old : LongInt;
+Begin
+  C := PmwRgb(C);
+  For I := 0 To 15 Do
+    If (PmwBrH[I] <> 0) And (PmwBrC[I] = C) Then Begin PmwBrush := PmwBrH[I]; Exit; End;
+  I := PmwBrN; PmwBrN := (PmwBrN + 1) And 15;
+  Old := PmwBrH[I];
+  PmwBrC[I] := C; PmwBrH[I] := XwCreateSolidBrush(C);
+  If Old <> 0 Then PmwDummy := XwDeleteObject(Old);
+  PmwBrush := PmwBrH[I];
+End;
+
+Procedure PmwUpdH;
+Var R : Array[0..3] Of LongInt;
+Begin
+  If PmwWnd = 0 Then Exit;
+  R[3] := 0;
+  If XwGetClientRect(PmwWnd, LongInt(@R)) <> 0 Then PmwCH := R[3];
+End;
+
+{ contexte pret pour PM : police OEM 8 x 16, texte opaque }
+Function PmwSetup(Dc : LongInt) : LongInt;
+Begin
+  If Dc <> 0 Then
+  Begin
+    If PmwFontH <> 0 Then PmwDummy := XwSelectObject(Dc, PmwFontH);
+    PmwDummy := XwSetBkMode(Dc, 2);
+  End;
+  PmwCurX := 0; PmwCurY := 0; PmwClr := 7;
+  PmwUpdH;
+  PmwSetup := Dc;
+End;
+
+{ rectangle de PM (bas gauche, haut droit exclus) -> rectangle Windows }
+Procedure PmwRect(P, R : LongInt);
+Begin
+  PmwWrL(R, PmwRdL(P)); PmwWrL(R + 8, PmwRdL(P + 8));
+  PmwWrL(R + 4, PmwCH - PmwRdL(P + 12)); PmwWrL(R + 12, PmwCH - PmwRdL(P + 4));
+End;
+
+{ --- etat du clavier : drapeaux KC_SHIFT, KC_CTRL, KC_ALT --- }
+Function PmwShifts : LongInt;
+Var F : LongInt;
+Begin
+  F := 0;
+  If XwGetKeyState($10) < 0 Then F := F Or 8;
+  If XwGetKeyState($11) < 0 Then F := F Or $10;
+  If XwGetKeyState($12) < 0 Then F := F Or $20;
+  PmwShifts := F;
+End;
+
+{ touche virtuelle de Windows -> VK_ de PM (0 : aucune) }
+Function PmwVk(V, Lp : LongInt) : LongInt;
+Begin
+  Case V Of
+    $03 : PmwVk := $04;
+    $08 : PmwVk := $05;
+    $09 : If XwGetKeyState($10) < 0 Then PmwVk := $07 Else PmwVk := $06;
+    $0D : If (Lp And $01000000) <> 0 Then PmwVk := $1E Else PmwVk := $08;
+    $10 : PmwVk := $09;
+    $11 : PmwVk := $0A;
+    $12 : PmwVk := $0B;
+    $13 : PmwVk := $0D;
+    $14 : PmwVk := $0E;
+    $1B : PmwVk := $0F;
+    $20 : PmwVk := $10;
+    $21 : PmwVk := $11;
+    $22 : PmwVk := $12;
+    $23 : PmwVk := $13;
+    $24 : PmwVk := $14;
+    $25 : PmwVk := $15;
+    $26 : PmwVk := $16;
+    $27 : PmwVk := $17;
+    $28 : PmwVk := $18;
+    $2C : PmwVk := $19;
+    $2D : PmwVk := $1A;
+    $2E : PmwVk := $1B;
+    $91 : PmwVk := $1C;
+    $90 : PmwVk := $1D;
+    $70..$7B : PmwVk := V - $70 + $20;
+  Else
+    PmwVk := 0;
+  End;
+End;
+
+{ --- procedure de la fenetre : messages de Windows -> messages de PM --- }
+Function PmwCall(H, M, Mp1, Mp2 : LongInt; Var Def : Boolean) : LongInt;
+Var SDef : Boolean; SMsg, R : LongInt;
+Begin
+  SDef := PmwDef; SMsg := PmwPmMsg;
+  PmwDef := False; PmwPmMsg := M;
+  R := MainProc(H, M, Mp1, Mp2);
+  Def := PmwDef;
+  PmwDef := SDef; PmwPmMsg := SMsg;
+  PmwCall := R;
+End;
+
+Function PmwProc(H, Msg, WP, LP : LongInt) : LongInt; stdcall;
+Var M, Mp1, Mp2, Fl, V, C, Sc, R : LongInt; Def, Go : Boolean;
+Begin
+  If PmwWnd = 0 Then PmwWnd := H;
+  Go := True; M := 0; Mp1 := 0; Mp2 := 0;
+  Sc := (LP Shr 16) And 255;
+  Case Msg Of
+    $0001 : M := $0001;                                   { WM_CREATE }
+    $0002 : M := $0002;                                   { WM_DESTROY }
+    $0005 :
+      Begin
+        PmwCH := (LP Shr 16) And $FFFF;
+        M := $0007; Mp2 := LP;                            { WM_SIZE }
+      End;
+    $000F : M := $0023;                                   { WM_PAINT }
+    $0010 : M := $0029;                                   { WM_CLOSE }
+    $0014 : Begin PmwProc := 1; Exit; End;                { WM_ERASEBKGND }
+    $0111 :
+      If LP = 0 Then
+      Begin
+        M := $0020; Mp1 := WP And $FFFF;                  { WM_COMMAND }
+        If ((WP Shr 16) And $FFFF) = 1 Then Mp2 := 3 Else Mp2 := 2;
+      End
+      Else Go := False;
+    $0113 : Begin M := $0024; Mp1 := WP; End;             { WM_TIMER }
+    $0200..$0206 :
+      Begin
+        Case Msg Of
+          $0200 : M := $0070;                             { WM_MOUSEMOVE }
+          $0201 : M := $0071;                             { WM_BUTTON1DOWN }
+          $0202 : M := $0072;
+          $0203 : M := $0073;
+          $0204 : M := $0074;                             { WM_BUTTON2DOWN }
+          $0205 : M := $0075;
+          $0206 : M := $0076;
+        End;
+        Mp1 := (LP And $FFFF) Or (((PmwCH - 1 - ((LP Shr 16) And $FFFF)) And $FFFF) Shl 16);
+      End;
+    $0100, $0104 :                                        { WM_KEYDOWN }
+      Begin
+        V := PmwVk(WP, LP);
+        { touches qui donnent un caractere : WM_CHAR suivra }
+        If (V = 0) Or (WP = $08) Or (WP = $09) Or (WP = $0D) Or (WP = $1B) Or (WP = $20) Then Go := False
+        Else
+        Begin
+          Fl := 2 Or 4 Or PmwShifts;
+          If Msg = $0104 Then Fl := Fl Or $20;
+          If (LP And $40000000) <> 0 Then Fl := Fl Or $80;
+          M := $007A; Mp1 := Fl Or (1 Shl 16) Or (Sc Shl 24); Mp2 := V Shl 16;
+        End;
+      End;
+    $0101, $0105 :                                        { WM_KEYUP }
+      Begin
+        V := PmwVk(WP, LP);
+        Fl := $40 Or 4 Or $80 Or PmwShifts;
+        If V <> 0 Then Fl := Fl Or 2;
+        If Msg = $0105 Then Fl := Fl Or $20;
+        M := $007A; Mp1 := Fl Or (1 Shl 16) Or (Sc Shl 24); Mp2 := V Shl 16;
+      End;
+    $0102, $0106 :                                        { WM_CHAR }
+      Begin
+        C := WP And 255;
+        Fl := 1 Or 4 Or PmwShifts;
+        If Msg = $0106 Then Fl := Fl Or $20;
+        If (LP And $40000000) <> 0 Then Fl := Fl Or $80;
+        V := 0;
+        Case C Of
+          8 : V := $05;
+          9 : If (Fl And 8) <> 0 Then V := $07 Else V := $06;
+          10, 13 : If (LP And $01000000) <> 0 Then V := $1E Else V := $08;
+          27 : V := $0F;
+          32 : V := $10;
+        End;
+        { Ctrl+lettre : la lettre, avec KC_CTRL (comme PM) }
+        If ((Fl And $10) <> 0) And (C >= 1) And (C <= 26) And (V = 0) Then C := C + 96;
+        If V <> 0 Then Fl := Fl Or 2;
+        M := $007A; Mp1 := Fl Or (1 Shl 16) Or (Sc Shl 24); Mp2 := C Or (V Shl 16);
+      End;
+    $8000..$BFFF :                                        { WinPostMsg }
+      Begin
+        PmwProc := PmwCall(H, Msg - $8000, WP, LP, Def);
+        Exit;
+      End;
+  Else
+    Go := False;
+  End;
+  If Not Go Then
+  Begin
+    PmwProc := XwDefWindowProcA(H, Msg, WP, LP);
+    Exit;
+  End;
+  R := PmwCall(H, M, Mp1, Mp2, Def);
+  If Def Then
+  Begin
+    If Msg = $0010 Then XwPostQuitMessage(0)
+    Else R := XwDefWindowProcA(H, Msg, WP, LP);
+  End;
+  PmwProc := R;
+End;
+
+{ --- PMWIN --- }
+Function WinInitialize(Fl : LongInt) : LongInt;
+Begin
+  PmwInst := XwGetModuleHandleA(0);
+  PmwDetect;
+  PmwFontH := XwCreateFontA(16, 8, 0, 0, 400, 0, 0, 0, 255, 0, 0, 0, 1, PmwPutZ(LongInt(@PmwZ), 'Terminal'));
+  PmwNullBr := XwGetStockObject(5);
+  WinInitialize := 1;
+End;
+
+Function WinCreateMsgQueue(Hab, N : LongInt) : LongInt;
+Begin
+  WinCreateMsgQueue := 1;
+End;
+
+Function WinGetMsg(Hab, P, HF, First, Last : LongInt) : LongInt;
+Var R : LongInt;
+Begin
+  R := XwGetMessageA(LongInt(@PmwMsg), 0, 0, 0);
+  If R > 0 Then
+  Begin
+    PmwDummy := XwTranslateMessage(LongInt(@PmwMsg));
+    If P <> 0 Then
+    Begin
+      PmwWrL(P, PmwMsg[0]); PmwWrL(P + 4, PmwMsg[1]); PmwWrL(P + 8, PmwMsg[2]); PmwWrL(P + 12, PmwMsg[3]);
+    End;
+    WinGetMsg := 1;
+  End
+  Else WinGetMsg := 0;
+End;
+
+Function WinDispatchMsg(Hab, P : LongInt) : LongInt;
+Begin
+  WinDispatchMsg := XwDispatchMessageA(LongInt(@PmwMsg));
+End;
+
+Function WinRegisterClass(Hab, PName, Proc, Style, Cb : LongInt) : LongInt;
+Var C : Array[0..9] Of LongInt;
+Begin
+  PmwDummy := PmwPutZ(LongInt(@PmwZ2), PmwStr(PName, -1));
+  C[0] := 8; { CS_DBLCLKS }
+  If (Style And 4) <> 0 Then C[0] := C[0] Or 3;
+  C[1] := LongInt(@PmwProc); C[2] := 0; C[3] := 0; C[4] := PmwInst; C[5] := 0;
+  C[6] := XwLoadCursorA(0, 32512); C[7] := 0; C[8] := 0; C[9] := LongInt(@PmwZ2);
+  WinRegisterClass := Ord(XwRegisterClassA(LongInt(@C)) <> 0);
+End;
+
+{ FCF_TITLEBAR 1, SYSMENU 2, SIZEBORDER 8, MINBUTTON 10h, MAXBUTTON 20h }
+Function WinCreateStdWindow(HPar, Style, PFl, PCls, PTitle, CStyle, Hmod, Id, PClient : LongInt) : LongInt;
+Var F, S, H : LongInt;
+Begin
+  F := 0;
+  If PFl <> 0 Then F := PmwRdL(PFl);
+  S := 0;
+  If (F And 1) <> 0 Then S := S Or $00C00000;
+  If (F And 2) <> 0 Then S := S Or $00080000;
+  If (F And 8) <> 0 Then S := S Or $00040000;
+  If (F And $10) <> 0 Then S := S Or $00020000;
+  If (F And $20) <> 0 Then S := S Or $00010000;
+  PmwStyle := S;
+  PmwDummy := PmwPutZ(LongInt(@PmwZ2), PmwStr(PCls, -1));
+  H := XwCreateWindowExA(0, LongInt(@PmwZ2), PmwPutZ(LongInt(@PmwZ), PmwWin(PmwStr(PTitle, -1))), S,
+                         LongInt($80000000), 0, 320, 200, 0, 0, PmwInst, 0);
+  PmwWnd := H;
+  If PClient <> 0 Then PmwWrL(PClient, H);
+  PmwUpdH;
+  If (Style And LongInt($80000000)) <> 0 Then PmwDummy := XwShowWindow(H, 1);
+  WinCreateStdWindow := H;
+End;
+
+Function WinDestroyWindow(H : LongInt) : LongInt;
+Begin
+  WinDestroyWindow := XwDestroyWindow(H);
+End;
+
+{ traitement par defaut : laisse a DefWindowProcA par PmwProc ; WM_CLOSE
+  de PM : WM_QUIT }
+Function WinDefWindowProc(H, Msg, Mp1, Mp2 : LongInt) : LongInt;
+Begin
+  If Msg = PmwPmMsg Then PmwDef := True
+  Else If Msg = $0029 Then XwPostQuitMessage(0);
+  WinDefWindowProc := 0;
+End;
+
+Function WinBeginPaint(H, Hps, P : LongInt) : LongInt;
+Var Dc : LongInt; R : Array[0..3] Of LongInt;
+Begin
+  Dc := XwBeginPaint(H, LongInt(@PmwPs));
+  PmwInPaint := True;
+  PmwDummy := PmwSetup(Dc);
+  If P <> 0 Then
+  Begin
+    R[0] := PmwPs[2]; R[1] := PmwPs[3]; R[2] := PmwPs[4]; R[3] := PmwPs[5];
+    PmwWrL(P, R[0]); PmwWrL(P + 8, R[2]);
+    PmwWrL(P + 4, PmwCH - R[3]); PmwWrL(P + 12, PmwCH - R[1]);
+  End;
+  WinBeginPaint := Dc;
+End;
+
+Function WinEndPaint(Hps : LongInt) : LongInt;
+Begin
+  If PmwInPaint Then PmwDummy := XwEndPaint(PmwWnd, LongInt(@PmwPs));
+  PmwInPaint := False;
+  WinEndPaint := 1;
+End;
+
+Function WinGetPS(H : LongInt) : LongInt;
+Begin
+  WinGetPS := PmwSetup(XwGetDC(H));
+End;
+
+Function WinReleasePS(Hps : LongInt) : LongInt;
+Begin
+  WinReleasePS := XwReleaseDC(PmwWnd, Hps);
+End;
+
+Function WinFillRect(Hps, P, C : LongInt) : LongInt;
+Var R : Array[0..3] Of LongInt;
+Begin
+  WinFillRect := 0;
+  If P = 0 Then Exit;
+  PmwRect(P, LongInt(@R));
+  WinFillRect := XwFillRect(Hps, LongInt(@R), PmwBrush(C));
+End;
+
+{ WinDrawText : une ligne de caracteres de 8 x 16, comme le PM d'OS2-0 ;
+  DT_QUERYEXTENT 2, DT_CENTER 100h, DT_RIGHT 200h, DT_VCENTER 400h,
+  DT_BOTTOM 800h, DT_HALFTONE 1000h, DT_MNEMONIC 2000h, DT_WORDBREAK
+  4000h, DT_ERASERECT 8000h }
+Function WinDrawText(Hps, Cch, P, PR, Fg, Bg, Fl : LongInt) : LongInt;
+Var X1, Y1, X2, Y2, N, W, X, Y, J, Ch, Drawn, Fc, Bc : LongInt;
+    S, T : String; Mn : Boolean; R : Array[0..3] Of LongInt;
+Begin
+  WinDrawText := 0;
+  If PR = 0 Then Exit;
+  S := PmwStr(P, Cch);
+  X1 := PmwRdL(PR); Y1 := PmwRdL(PR + 4); X2 := PmwRdL(PR + 8); Y2 := PmwRdL(PR + 12);
+  T := '';
+  For J := 1 To Length(S) Do
+    If Not (((Fl And $2000) <> 0) And (S[J] = '~')) Then T := T + S[J];
+  N := Length(T);
+  If (Fl And $4000) <> 0 Then
+    If N * 8 > X2 - X1 Then
+    Begin
+      N := (X2 - X1) Div 8;
+      J := N;
+      While (J > 0) And (T[J + 1] <> ' ') Do Dec(J);
+      If J > 0 Then N := J;
+    End;
+  W := N * 8;
+  If (Fl And $100) <> 0 Then X := X1 + ((X2 - X1) - W) Div 2
+  Else If (Fl And $200) <> 0 Then X := X2 - W
+  Else X := X1;
+  If (Fl And $400) <> 0 Then Y := Y1 + ((Y2 - Y1) - 16) Div 2
+  Else If (Fl And $800) <> 0 Then Y := Y1
+  Else Y := Y2 - 16;
+  If (Fl And 2) <> 0 Then
+  Begin
+    PmwWrL(PR, X); PmwWrL(PR + 4, Y); PmwWrL(PR + 8, X + W); PmwWrL(PR + 12, Y + 16);
+    WinDrawText := N;
+    Exit;
+  End;
+  If (Fl And $1000) <> 0 Then Fg := 8;
+  Fc := PmwRgb(Fg); Bc := PmwRgb(Bg);
+  If (Fl And $8000) <> 0 Then
+  Begin
+    PmwRect(PR, LongInt(@R));
+    PmwDummy := XwFillRect(Hps, LongInt(@R), PmwBrush(Bg));
+  End;
+  PmwDummy := XwSetTextColor(Hps, Fc);
+  PmwDummy := XwSetBkColor(Hps, Bc);
+  Drawn := 0;
+  Mn := False;
+  J := 1;
+  While (J <= Length(S)) And (Drawn < N) Do
+  Begin
+    Ch := Ord(S[J]);
+    If ((Fl And $2000) <> 0) And (Ch = 126) Then Mn := True
+    Else
+    Begin
+      If (X >= X1) And (X + 8 <= X2) Then
+      Begin
+        PmwWrB(LongInt(@PmwZ2), Ch);
+        PmwDummy := XwTextOutA(Hps, X, PmwCH - Y - 16, LongInt(@PmwZ2), 1);
+        If Mn Then
+        Begin
+          PmwDummy := XwSelectObject(Hps, PmwPen(Fg));
+          PmwDummy := XwMoveToEx(Hps, X, PmwCH - Y - 2, 0);
+          PmwDummy := XwLineTo(Hps, X + 8, PmwCH - Y - 2);
+        End;
+      End;
+      X := X + 8;
+      Inc(Drawn);
+      Mn := False;
+    End;
+    Inc(J);
+  End;
+  WinDrawText := J - 1;
+End;
+
+Function WinInvalidateRect(H, P, Inc : LongInt) : LongInt;
+Var R : Array[0..3] Of LongInt;
+Begin
+  If P = 0 Then WinInvalidateRect := XwInvalidateRect(H, 0, 0)
+  Else
+  Begin
+    PmwUpdH;
+    PmwRect(P, LongInt(@R));
+    WinInvalidateRect := XwInvalidateRect(H, LongInt(@R), 0);
+  End;
+End;
+
+Function WinQueryWindowRect(H, P : LongInt) : LongInt;
+Var R : Array[0..3] Of LongInt;
+Begin
+  R[0] := 0; R[1] := 0; R[2] := 0; R[3] := 0;
+  PmwDummy := XwGetClientRect(H, LongInt(@R));
+  PmwWrL(P, 0); PmwWrL(P + 4, 0); PmwWrL(P + 8, R[2]); PmwWrL(P + 12, R[3]);
+  WinQueryWindowRect := 1;
+End;
+
+{ bords du cadre : rectangle de la zone client <-> rectangle du cadre }
+Function WinCalcFrameRect(H, P, FClient : LongInt) : LongInt;
+Var R : Array[0..3] Of LongInt; Dl, Dt, Dr, Db : LongInt;
+Begin
+  R[0] := 0; R[1] := 0; R[2] := 100; R[3] := 100;
+  PmwDummy := XwAdjustWindowRectEx(LongInt(@R), PmwStyle, Ord(PmwMenu <> 0), 0);
+  Dl := -R[0]; Dt := -R[1]; Dr := R[2] - 100; Db := R[3] - 100;
+  If FClient = 0 Then
+  Begin
+    PmwWrL(P, PmwRdL(P) - Dl); PmwWrL(P + 8, PmwRdL(P + 8) + Dr);
+    PmwWrL(P + 4, PmwRdL(P + 4) - Db); PmwWrL(P + 12, PmwRdL(P + 12) + Dt);
+  End
+  Else
+  Begin
+    PmwWrL(P, PmwRdL(P) + Dl); PmwWrL(P + 8, PmwRdL(P + 8) - Dr);
+    PmwWrL(P + 4, PmwRdL(P + 4) + Db); PmwWrL(P + 12, PmwRdL(P + 12) - Dt);
+  End;
+  WinCalcFrameRect := 1;
+End;
+
+{ SWP_SIZE 1, MOVE 2, ZORDER 4, SHOW 8, HIDE 10h, ACTIVATE 80h ;
+  Y de PM : bas de la fenetre depuis le bas de l'ecran }
+Function WinSetWindowPos(H, HB, X, Y, Cx, Cy, Fl : LongInt) : LongInt;
+Var F : LongInt; R : Array[0..3] Of LongInt;
+Begin
+  F := 0;
+  If (Fl And 1) = 0 Then
+  Begin
+    F := F Or 1;
+    PmwDummy := XwGetWindowRect(H, LongInt(@R));
+    Cy := R[3] - R[1];
+  End;
+  If (Fl And 2) = 0 Then F := F Or 2;
+  If (Fl And 4) = 0 Then F := F Or 4;
+  If (Fl And 8) <> 0 Then F := F Or $40;
+  If (Fl And $10) <> 0 Then F := F Or $80;
+  If (Fl And $80) = 0 Then F := F Or $10;
+  WinSetWindowPos := XwSetWindowPos(H, 0, X, XwGetSystemMetrics(1) - Y - Cy, Cx, Cy, F);
+  If (Fl And $80) <> 0 Then PmwDummy := XwSetForegroundWindow(H);
+  PmwUpdH;
+End;
+
+{ boutons MB_ de PM -> MB_ de Windows ; MBID_ = ID de Windows }
+Function WinMessageBox(HPar, HOwn, PText, PCap, Id, Fl : LongInt) : LongInt;
+Var T, I : LongInt; S : String;
+Begin
+  Case Fl And 15 Of
+    0, 7 : T := 0;
+    1, 6 : T := 1;
+    2 : T := 5;
+    3 : T := 2;
+    4 : T := 4;
+    5 : T := 3;
+  Else
+    T := 0;
+  End;
+  Case Fl And $F0 Of
+    $10 : I := $20;
+    $20 : I := $30;
+    $30 : I := $40;
+    $40 : I := $10;
+  Else
+    I := 0;
+  End;
+  T := T Or I Or (Fl And $300);
+  S := PmwWin(PmwStr(PText, -1));
+  PmwDummy := PmwPutZ(LongInt(@PmwZ), S);
+  PmwDummy := PmwPutZ(LongInt(@PmwZ2), PmwWin(PmwStr(PCap, -1)));
+  If (HOwn = 0) Or (HOwn = 1) Then HOwn := PmwWnd;
+  WinMessageBox := XwMessageBoxA(HOwn, LongInt(@PmwZ), LongInt(@PmwZ2), T);
+End;
+
+Function WinPostMsg(H, Msg, Mp1, Mp2 : LongInt) : LongInt;
+Begin
+  If Msg = $002A Then
+  Begin
+    XwPostQuitMessage(0);
+    WinPostMsg := 1;
+  End
+  Else WinPostMsg := XwPostMessageA(H, $8000 + (Msg And $3FFF), Mp1, Mp2);
+End;
+
+{ MM_SETITEMATTR 192h : MIA_CHECKED 2000h, MIA_DISABLED 4000h }
+Function WinSendMsg(H, Msg, Mp1, Mp2 : LongInt) : LongInt;
+Var Id, Msk, V : LongInt;
+Begin
+  WinSendMsg := 0;
+  If (H = PmwMenu) And (H <> 0) Then
+  Begin
+    If Msg = $0192 Then
+    Begin
+      Id := Mp1 And $FFFF; Msk := Mp2 And $FFFF; V := (Mp2 Shr 16) And $FFFF;
+      If (Msk And $2000) <> 0 Then
+        If (V And $2000) <> 0 Then PmwDummy := XwCheckMenuItem(H, Id, 8)
+        Else PmwDummy := XwCheckMenuItem(H, Id, 0);
+      If (Msk And $4000) <> 0 Then
+        If (V And $4000) <> 0 Then PmwDummy := XwEnableMenuItem(H, Id, 1)
+        Else PmwDummy := XwEnableMenuItem(H, Id, 0);
+      WinSendMsg := 1;
+    End;
+    Exit;
+  End;
+  If Msg = $002A Then XwPostQuitMessage(0)
+  Else WinSendMsg := XwSendMessageA(H, $8000 + (Msg And $3FFF), Mp1, Mp2);
+End;
+
+{ gabarit de menu (taille, 0, nombre d'articles ; articles : style,
+  attributs, identifiant, texte ; sous-menu : gabarit a la suite) }
+Procedure PmwMenuParse(A, Menu : LongInt);
+Var N, I, St, At, Id, P, Sub, F, K : LongInt; S : String;
+Begin
+  N := PmwRdW(A + 4);
+  P := A + 6;
+  For I := 1 To N Do
+  Begin
+    St := PmwRdW(P); At := PmwRdW(P + 2); Id := PmwRdW(P + 4);
+    P := P + 6;
+    S := '';
+    If (St And 4) = 0 Then
+    Begin
+      While PmwRdB(P) <> 0 Do
+      Begin
+        If Length(S) < 250 Then S := S + Chr(PmwRdB(P));
+        Inc(P);
+      End;
+      Inc(P);
+    End;
+    For K := 1 To Length(S) Do If S[K] = '~' Then S[K] := '&';
+    S := PmwWin(S);
+    If (St And $10) <> 0 Then
+    Begin
+      Sub := XwCreatePopupMenu;
+      PmwMenuParse(P, Sub);
+      P := P + PmwRdW(P);
+      PmwDummy := XwAppendMenuA(Menu, $10, Sub, PmwPutZ(LongInt(@PmwZ), S));
+    End
+    Else If (St And 4) <> 0 Then PmwDummy := XwAppendMenuA(Menu, $800, 0, 0)
+    Else
+    Begin
+      F := 0;
+      If (At And $2000) <> 0 Then F := F Or 8;
+      If (At And $4000) <> 0 Then F := F Or 1;
+      PmwDummy := XwAppendMenuA(Menu, F, Id, PmwPutZ(LongInt(@PmwZ), S));
+    End;
+  End;
+End;
+
+Function WinCreateMenu(HPar, P : LongInt) : LongInt;
+Var M : LongInt;
+Begin
+  M := XwCreateMenu;
+  PmwMenuParse(P, M);
+  PmwDummy := XwSetMenu(HPar, M);
+  PmwDummy := XwDrawMenuBar(HPar);
+  PmwMenu := M;
+  PmwUpdH;
+  WinCreateMenu := M;
+End;
+
+{ SV_CXSCREEN 20, SV_CYSCREEN 21 }
+Function WinQuerySysValue(HD, Ix : LongInt) : LongInt;
+Begin
+  Case Ix Of
+    20 : WinQuerySysValue := XwGetSystemMetrics(0);
+    21 : WinQuerySysValue := XwGetSystemMetrics(1);
+  Else
+    WinQuerySysValue := 0;
+  End;
+End;
+
+{ WA_WARNING 0, WA_NOTE 1, WA_ERROR 2 }
+Function WinAlarm(HD, Typ : LongInt) : LongInt;
+Begin
+  Case Typ Of
+    1 : PmwDummy := XwMessageBeep($40);
+    2 : PmwDummy := XwMessageBeep($10);
+  Else
+    PmwDummy := XwMessageBeep($30);
+  End;
+  WinAlarm := 1;
+End;
+
+Function WinStartTimer(Hab, H, Id, Ms : LongInt) : LongInt;
+Begin
+  WinStartTimer := XwSetTimer(H, Id, Ms, 0);
+End;
+
+Function WinStopTimer(Hab, H, Id : LongInt) : LongInt;
+Begin
+  WinStopTimer := XwKillTimer(H, Id);
+End;
+
+Function WinSetFocus(HD, H : LongInt) : LongInt;
+Begin
+  PmwDummy := XwSetFocus(H);
+  WinSetFocus := 1;
+End;
+
+{ FID_MENU 8005h, FID_CLIENT 8008h }
+Function WinWindowFromID(H, Id : LongInt) : LongInt;
+Begin
+  If Id = $8005 Then WinWindowFromID := PmwMenu
+  Else WinWindowFromID := H;
+End;
+
+Function WinQueryActiveWindow(HD : LongInt) : LongInt;
+Begin
+  WinQueryActiveWindow := XwGetActiveWindow;
+End;
+
+Function WinQueryFocus(HD : LongInt) : LongInt;
+Begin
+  WinQueryFocus := XwGetFocus;
+End;
+
+{ capture de la souris : H = 0 la relache }
+Function WinSetCapture(HD, H : LongInt) : LongInt;
+Begin
+  If H <> 0 Then PmwDummy := XwSetCapture(PmwWnd)
+  Else PmwDummy := XwReleaseCapture;
+  WinSetCapture := 1;
+End;
+
+{ titre de la fenetre (texte en page 437, ANSI sous Windows) }
+Function WinSetWindowText(H, P : LongInt) : LongInt;
+Begin
+  WinSetWindowText := XwSetWindowTextA(PmwWnd,
+    PmwPutZ(LongInt(@PmwZ), PmwWin(PmwStr(P, -1))));
+End;
+
+{ --- DOSCALLS --- }
+Var
+  PmwEnv : Array[0..259] Of Byte;
+
+{ DosScanEnv : valeur d'une variable d'environnement ; PVal recoit
+  l'adresse de la chaine (203 : variable absente) }
+Function DosScanEnv(PName, PVal : LongInt) : LongInt;
+Var N : LongInt;
+Begin
+  PmwEnv[0] := 0;
+  N := XwGetEnvironmentVariableA(PName, LongInt(@PmwEnv), 259);
+  If (N <= 0) Or (N > 259) Then
+  Begin
+    DosScanEnv := 203;
+    Exit;
+  End;
+  PmwWrL(PVal, LongInt(@PmwEnv));
+  DosScanEnv := 0;
+End;
+
+{ --- PMGPI --- }
+Function GpiSetColor(Hps, C : LongInt) : LongInt;
+Begin
+  PmwClr := C;
+  GpiSetColor := 1;
+End;
+
+Function GpiMove(Hps, P : LongInt) : LongInt;
+Begin
+  PmwCurX := PmwRdL(P); PmwCurY := PmwRdL(P + 4);
+  GpiMove := 1;
+End;
+
+Function GpiLine(Hps, P : LongInt) : LongInt;
+Var X, Y : LongInt;
+Begin
+  X := PmwRdL(P); Y := PmwRdL(P + 4);
+  PmwDummy := XwSelectObject(Hps, PmwPen(PmwClr));
+  PmwDummy := XwMoveToEx(Hps, PmwCurX, PmwCH - 1 - PmwCurY, 0);
+  PmwDummy := XwLineTo(Hps, X, PmwCH - 1 - Y);
+  PmwDummy := XwSetPixel(Hps, X, PmwCH - 1 - Y, PmwRgb(PmwClr));
+  PmwCurX := X; PmwCurY := Y;
+  GpiLine := 1;
+End;
+
+{ DRO_FILL 1, DRO_OUTLINE 2, DRO_OUTLINEFILL 3 ; coins inclus ; HR et VR :
+  axes des quarts d'ellipse des coins }
+Function GpiBox(Hps, Fl, P, HR, VR : LongInt) : LongInt;
+Var X1, Y1, X2, Y2, T : LongInt;
+Begin
+  X1 := PmwCurX; Y1 := PmwCurY; X2 := PmwRdL(P); Y2 := PmwRdL(P + 4);
+  If X1 > X2 Then Begin T := X1; X1 := X2; X2 := T; End;
+  If Y1 > Y2 Then Begin T := Y1; Y1 := Y2; Y2 := T; End;
+  PmwDummy := XwSelectObject(Hps, PmwPen(PmwClr));
+  If (Fl And 1) <> 0 Then PmwDummy := XwSelectObject(Hps, PmwBrush(PmwClr))
+  Else PmwDummy := XwSelectObject(Hps, PmwNullBr);
+  If (HR > 1) And (VR > 1) Then
+    PmwDummy := XwRoundRect(Hps, X1, PmwCH - 1 - Y2, X2 + 1, PmwCH - Y1, HR, VR)
+  Else PmwDummy := XwRectangle(Hps, X1, PmwCH - 1 - Y2, X2 + 1, PmwCH - Y1);
+  GpiBox := 1;
+End;
+
+{ GpiDrawBits : en-tete BITMAPINFOHEADER2 (cbFix 16 ou plus, palette
+  RGB2) ou BITMAPINFOHEADER 1.x (cbFix 12, palette RGB) ; cible : bords
+  droit et haut exclus ; source depuis le bas de l'image }
+Function GpiDrawBits(Hps, PBits, Pbmi, N, P, Rop, Fl : LongInt) : LongInt;
+Var Cb, Cx, Cy, Bpp, Nc, I, A, X1, Y1, X2, Y2, Sx1, Sy1, Sw, Sh, R : LongInt;
+Begin
+  GpiDrawBits := 0;
+  If (PBits = 0) Or (Pbmi = 0) Or (P = 0) Or (N < 3) Then Exit;
+  Cb := PmwRdL(Pbmi);
+  If Cb = 12 Then
+  Begin
+    Cx := PmwRdW(Pbmi + 4); Cy := PmwRdW(Pbmi + 6); Bpp := PmwRdW(Pbmi + 10);
+  End
+  Else
+  Begin
+    Cx := PmwRdL(Pbmi + 4); Cy := PmwRdL(Pbmi + 8); Bpp := PmwRdW(Pbmi + 14);
+  End;
+  FillChar(PmwBmi, 40, 0);
+  PmwWrL(LongInt(@PmwBmi), 40); PmwWrL(LongInt(@PmwBmi) + 4, Cx); PmwWrL(LongInt(@PmwBmi) + 8, Cy);
+  PmwWrW(LongInt(@PmwBmi) + 12, 1); PmwWrW(LongInt(@PmwBmi) + 14, Bpp);
+  Nc := 0;
+  If Bpp <= 8 Then Nc := 1 Shl Bpp;
+  For I := 0 To Nc - 1 Do
+  Begin
+    A := LongInt(@PmwBmi) + 40 + I * 4;
+    If Cb = 12 Then
+    Begin
+      PmwWrB(A, PmwRdB(Pbmi + 12 + I * 3)); PmwWrB(A + 1, PmwRdB(Pbmi + 13 + I * 3));
+      PmwWrB(A + 2, PmwRdB(Pbmi + 14 + I * 3));
+    End
+    Else
+    Begin
+      PmwWrB(A, PmwRdB(Pbmi + Cb + I * 4)); PmwWrB(A + 1, PmwRdB(Pbmi + Cb + I * 4 + 1));
+      PmwWrB(A + 2, PmwRdB(Pbmi + Cb + I * 4 + 2));
+    End;
+    PmwWrB(A + 3, 0);
+  End;
+  X1 := PmwRdL(P); Y1 := PmwRdL(P + 4); X2 := PmwRdL(P + 8); Y2 := PmwRdL(P + 12);
+  Sx1 := PmwRdL(P + 16); Sy1 := PmwRdL(P + 20);
+  If N >= 4 Then
+  Begin
+    Sw := PmwRdL(P + 24) - Sx1; Sh := PmwRdL(P + 28) - Sy1;
+  End
+  Else
+  Begin
+    Sw := X2 - X1; Sh := Y2 - Y1;
+  End;
+  If (X2 <= X1) Or (Y2 <= Y1) Then Exit;
+  If Sw <= 0 Then Sw := X2 - X1;
+  If Sh <= 0 Then Sh := Y2 - Y1;
+  Case Rop And 255 Of
+    $33 : R := $00330008;
+    $66 : R := $00660046;
+    $88 : R := $008800C6;
+    $EE : R := $00EE0086;
+  Else
+    R := $00CC0020;
+  End;
+  PmwDummy := XwStretchDIBits(Hps, X1, PmwCH - Y2, X2 - X1, Y2 - Y1, Sx1, Sy1, Sw, Sh, PBits,
+                           LongInt(@PmwBmi), 0, R);
+  GpiDrawBits := 1;
+End;
+
+{ --- VIOCALLS : police 8 x 16 (dessinee par GDI dans une image en
+  memoire, puis relue point par point) --- }
+Function VioGetFont(P, Hvio : LongInt) : LongInt;
+Var Sdc, Dc, Bm, Old, Oldf, C, X, Y, B : LongInt;
+Begin
+  If Not PmwFontOk Then
+  Begin
+    FillChar(PmwFont, SizeOf(PmwFont), 0);
+    Sdc := XwGetDC(0);
+    Dc := XwCreateCompatibleDC(Sdc);
+    Bm := XwCreateCompatibleBitmap(Sdc, 8, 16);
+    PmwDummy := XwReleaseDC(0, Sdc);
+    Old := XwSelectObject(Dc, Bm);
+    Oldf := XwSelectObject(Dc, PmwFontH);
+    PmwDummy := XwSetBkMode(Dc, 2);
+    PmwDummy := XwSetTextColor(Dc, $FFFFFF);
+    PmwDummy := XwSetBkColor(Dc, 0);
+    For C := 0 To 255 Do
+    Begin
+      PmwWrB(LongInt(@PmwZ2), C);
+      PmwDummy := XwTextOutA(Dc, 0, 0, LongInt(@PmwZ2), 1);
+      For Y := 0 To 15 Do
+      Begin
+        B := 0;
+        For X := 0 To 7 Do
+          If (XwGetPixel(Dc, X, Y) And $FFFFFF) > $404040 Then B := B Or ($80 Shr X);
+        PmwFont[C * 16 + Y] := B;
+      End;
+    End;
+    PmwDummy := XwSelectObject(Dc, Oldf);
+    PmwDummy := XwSelectObject(Dc, Old);
+    PmwDummy := XwDeleteObject(Bm);
+    PmwDummy := XwDeleteDC(Dc);
+    PmwFontOk := True;
+  End;
+  PmwWrW(P + 4, 8); PmwWrW(P + 6, 16);
+  PmwWrL(P + 8, LongInt(@PmwFont)); PmwWrW(P + 12, 4096);
+  VioGetFont := 0;
+End;
+
+{ --- KBDCALLS : etat des touches (fsState : 1 Maj droite, 2 Maj gauche,
+  4 Ctrl, 8 Alt, 100h Ctrl gauche, 200h Alt gauche, 400h Ctrl droite,
+  800h Alt droite) --- }
+Function KbdGetStatus(P, Hkbd : LongInt) : LongInt;
+Var S : LongInt;
+Begin
+  S := 0;
+  If XwGetKeyState($A1) < 0 Then S := S Or 1;
+  If XwGetKeyState($A0) < 0 Then S := S Or 2;
+  If ((S And 3) = 0) And (XwGetKeyState($10) < 0) Then S := S Or 2;
+  If XwGetKeyState($11) < 0 Then S := S Or 4;
+  If XwGetKeyState($12) < 0 Then S := S Or 8;
+  If XwGetKeyState($A2) < 0 Then S := S Or $100;
+  If XwGetKeyState($A4) < 0 Then S := S Or $200;
+  If XwGetKeyState($A3) < 0 Then S := S Or $400;
+  If XwGetKeyState($A5) < 0 Then S := S Or $800;
+  PmwWrW(P + 8, S);
+  KbdGetStatus := 0;
+End;
+
+{ --- DOSCALLS : DATETIME (heures, minutes, secondes, centiemes, jour,
+  mois, annee, fuseau, jour de la semaine) --- }
+Function DosGetDateTime(P : LongInt) : LongInt;
+Var T : Array[0..7] Of LongInt; A : LongInt;
+Begin
+  XwGetLocalTime(LongInt(@T));
+  A := LongInt(@T);
+  PmwWrB(P, PmwRdW(A + 8)); PmwWrB(P + 1, PmwRdW(A + 10)); PmwWrB(P + 2, PmwRdW(A + 12));
+  PmwWrB(P + 3, PmwRdW(A + 14) Div 10); PmwWrB(P + 4, PmwRdW(A + 6)); PmwWrB(P + 5, PmwRdW(A + 2));
+  PmwWrW(P + 6, PmwRdW(A)); PmwWrW(P + 8, 0); PmwWrB(P + 10, PmwRdW(A + 4));
+  DosGetDateTime := 0;
+End;
+
+{ --- MDM (multimedia d'OS2-0) : MdmPlay joue un son PCM en memoire ; ici
+  une image WAV (RIFF) jouee par PlaySoundA (SND_MEMORY, SND_ASYNC) ; un
+  nouveau son coupe le precedent, comme MdmPlay --- }
+Function MdmPlay(PData, Bytes, Rate, Bits, Ch : LongInt) : LongInt;
+Var A, K : LongInt;
+Begin
+  If Bytes > 65536 Then Bytes := 65536;
+  If (PData = 0) Or (Bytes <= 0) Or (Ch < 1) Or (Bits < 8) Then
+  Begin
+    MdmPlay := 1;
+    Exit;
+  End;
+  PmwWavN := 1 - PmwWavN;
+  A := LongInt(@PmwWav[PmwWavN, 0]);
+  PmwWrL(A, $46464952); PmwWrL(A + 4, 36 + Bytes); PmwWrL(A + 8, $45564157);
+  PmwWrL(A + 12, $20746D66); PmwWrL(A + 16, 16); PmwWrW(A + 20, 1); PmwWrW(A + 22, Ch);
+  PmwWrL(A + 24, Rate); PmwWrL(A + 28, Rate * Ch * (Bits Div 8)); PmwWrW(A + 32, Ch * (Bits Div 8));
+  PmwWrW(A + 34, Bits); PmwWrL(A + 36, $61746164); PmwWrL(A + 40, Bytes);
+  For K := 0 To Bytes - 1 Do PmwWav[PmwWavN, 44 + K] := PmwRdB(PData + K);
+  PmwDummy := XwPlaySoundA(A, 0, 1 Or 2 Or 4);
+  MdmPlay := 0;
+End;
+
+
+{ ==================================================================== }
+{ Utilitaires                                                           }
+{ ==================================================================== }
+
+Type
+  PByte = ^Byte;
+
+Procedure WrB(A, V : LongInt);
+Var Q : PByte;
+Begin
+  Q := Pointer(A);
+  Q^ := V;
+End;
+
+Function RdB(A : LongInt) : LongInt;
+Var Q : PByte;
+Begin
+  Q := Pointer(A);
+  RdB := Q^;
+End;
+
+Procedure WrW(A, V : LongInt);
+Begin
+  WrB(A, V And 255);
+  WrB(A + 1, (V Shr 8) And 255);
+End;
+
+Function RdL(A : LongInt) : LongInt;
+Begin
+  RdL := RdB(A) Or (RdB(A + 1) Shl 8) Or (RdB(A + 2) Shl 16) Or (RdB(A + 3) Shl 24);
+End;
+
+Procedure PutZ(A : LongInt; S : String);
+Var K : LongInt;
+Begin
+  For K := 1 To Length(S) Do WrB(A + K - 1, Ord(S[K]));
+  WrB(A + Length(S), 0);
+End;
+
+Function Z(S : String) : LongInt;
+Begin
+  PutZ(LongInt(@NameZ), S);
+  Z := LongInt(@NameZ);
+End;
+
+Function Z2(S : String) : LongInt;
+Begin
+  PutZ(LongInt(@NameZ2), S);
+  Z2 := LongInt(@NameZ2);
+End;
+
+Function IStr(V : LongInt) : String;
+Var S : String;
+Begin
+  Str(V, S);
+  IStr := S;
+End;
+
+Function Lo16(V : LongInt) : LongInt;
+Begin
+  Lo16 := V And $FFFF;
+End;
+
+Function Hi16(V : LongInt) : LongInt;
+Begin
+  Hi16 := (V Shr 16) And $FFFF;
+End;
+
+Function S16(V : LongInt) : LongInt;
+Begin
+  V := V And $FFFF;
+  If V >= $8000 Then V := V - $10000;
+  S16 := V;
+End;
+
+Function Rnd(N : LongInt) : LongInt;
+Begin
+  Seed := (Seed * 1103515245 + 12345) And $7FFFFFFF;
+  Rnd := (Seed Shr 8) Mod N;
+End;
+
+Function Ask(Text, Cap : String; Fl : LongInt) : LongInt;
+Begin
+  Ask := WinMessageBox(HWND_DESKTOP, Frame, Z(Text), Z2(Cap), 0, Fl Or MB_MOVEABLE);
+End;
+
+{ messages de plus de 255 caracteres (limite des chaines) : texte cumule
+  dans LBuf par LAdd, puis affiche par LMsgBox }
+Var
+  LBuf : Array[0..4095] Of Byte;
+  LLen : LongInt;
+
+Procedure LClr;
+Begin
+  LLen := 0;
+  LBuf[0] := 0;
+End;
+
+Procedure LAdd(S : String);
+Var K : LongInt;
+Begin
+  For K := 1 To Length(S) Do
+    If LLen < 4094 Then
+    Begin
+      LBuf[LLen] := Ord(S[K]);
+      Inc(LLen);
+    End;
+  LBuf[LLen] := 0;
+End;
+
+Function LMsgBox(Cap : String; Fl : LongInt) : LongInt;
+Begin
+  LMsgBox := WinMessageBox(HWND_DESKTOP, Frame, LongInt(@LBuf), Z2(Cap), 0, Fl Or MB_MOVEABLE);
+End;
+
+Function Opp(S : LongInt) : LongInt;
+Begin
+  Opp := 3 - S;
+End;
+
+Function SideOf(P : LongInt) : LongInt;
+Begin
+  If (P = WMan) Or (P = WKing) Then SideOf := SW
+  Else If (P = RMan) Or (P = RKing) Then SideOf := SR
+  Else SideOf := 0;
+End;
+
+Function IsKing(P : LongInt) : Boolean;
+Begin
+  IsKing := (P = WKing) Or (P = RKing);
+End;
+
+Function SideName(S : LongInt) : String;
+Begin
+  If S = SW Then SideName := 'Blancs' Else SideName := 'Rouges';
+End;
+
+Function IsCpu(S : LongInt) : Boolean;
+Begin
+  IsCpu := (AutoAll <> 0) Or ((Mode = 0) And (S = SR));
+End;
+
+Function SqName(Q : LongInt) : String;
+Begin
+  SqName := Chr(65 + Q Mod 8) + Chr(49 + Q Div 8);
+End;
+
+{ ==================================================================== }
+{ Coups (case = rangee * 8 + colonne ; rangee 0 en haut)                }
+{ ==================================================================== }
+
+Procedure AddMove(Ply, Len : LongInt);
+Var M, K : LongInt;
+Begin
+  M := GN[Ply];
+  If M >= MaxM Then Exit;
+  GLen[Ply * MaxM + M] := Len;
+  For K := 0 To Len - 1 Do GPath[(Ply * MaxM + M) * MaxP + K] := TPath[K];
+  For K := 0 To Len - 2 Do GCap[(Ply * MaxM + M) * MaxP + K] := TCap[K];
+  GN[Ply] := M + 1;
+End;
+
+{ rafles depuis la case Sq (pion Pc ; Len cases deja dans le chemin) ;
+  resultat : au moins une prise trouvee }
+Function Jumps(Var B : TBd; Ply, S, Pc, Sq, Len : LongInt) : Boolean;
+Var D, Dr, Dc, R, C, Mid, Land, Old : LongInt; Any : Boolean;
+Begin
+  Any := False;
+  R := Sq Div 8; C := Sq Mod 8;
+  For D := 0 To 3 Do
+  Begin
+    If D < 2 Then Dr := -1 Else Dr := 1;
+    If D Mod 2 = 0 Then Dc := -1 Else Dc := 1;
+    If IsKing(Pc) Or ((S = SW) And (Dr = -1)) Or ((S = SR) And (Dr = 1)) Then
+      If (R + 2 * Dr >= 0) And (R + 2 * Dr <= 7) And (C + 2 * Dc >= 0) And (C + 2 * Dc <= 7) Then
+      Begin
+        Mid := Sq + Dr * 8 + Dc; Land := Sq + 2 * (Dr * 8 + Dc);
+        If (SideOf(B[Mid]) = Opp(S)) And (B[Land] = 0) And (Len < MaxP) Then
+        Begin
+          Any := True;
+          TPath[Len] := Land; TCap[Len - 1] := Mid;
+          Old := B[Mid];
+          B[Sq] := 0; B[Mid] := Gone; B[Land] := Pc;
+          { un pion qui arrive sur la derniere rangee devient dame : fin du coup }
+          If (Not IsKing(Pc)) And (((S = SW) And (Land Div 8 = 0)) Or ((S = SR) And (Land Div 8 = 7))) Then
+            AddMove(Ply, Len + 1)
+          Else If Not Jumps(B, Ply, S, Pc, Land, Len + 1) Then AddMove(Ply, Len + 1);
+          B[Land] := 0; B[Mid] := Old; B[Sq] := Pc;
+        End;
+      End;
+  End;
+  Jumps := Any;
+End;
+
+{ tous les coups permis de S (prise obligatoire) dans GN[Ply] }
+Procedure Gen(Var B : TBd; Ply, S : LongInt);
+Var Q, D, Dr, Dc, R, C, T : LongInt;
+Begin
+  GN[Ply] := 0;
+  For Q := 0 To 63 Do
+    If SideOf(B[Q]) = S Then
+    Begin
+      TPath[0] := Q;
+      Dummy := Ord(Jumps(B, Ply, S, B[Q], Q, 1));
+    End;
+  If GN[Ply] > 0 Then Exit;
+  For Q := 0 To 63 Do
+    If SideOf(B[Q]) = S Then
+    Begin
+      R := Q Div 8; C := Q Mod 8;
+      For D := 0 To 3 Do
+      Begin
+        If D < 2 Then Dr := -1 Else Dr := 1;
+        If D Mod 2 = 0 Then Dc := -1 Else Dc := 1;
+        If IsKing(B[Q]) Or ((S = SW) And (Dr = -1)) Or ((S = SR) And (Dr = 1)) Then
+          If (R + Dr >= 0) And (R + Dr <= 7) And (C + Dc >= 0) And (C + Dc <= 7) Then
+          Begin
+            T := Q + Dr * 8 + Dc;
+            If B[T] = 0 Then
+            Begin
+              TPath[0] := Q; TPath[1] := T;
+              AddMove(Ply, 2);
+            End;
+          End;
+      End;
+    End;
+End;
+
+Function MFrom(Ply, M : LongInt) : LongInt;
+Begin
+  MFrom := GPath[(Ply * MaxM + M) * MaxP];
+End;
+
+Function MTo(Ply, M : LongInt) : LongInt;
+Begin
+  MTo := GPath[(Ply * MaxM + M) * MaxP + GLen[Ply * MaxM + M] - 1];
+End;
+
+Function IsJump(Ply, M : LongInt) : Boolean;
+Var A, B0 : LongInt;
+Begin
+  A := MFrom(Ply, M); B0 := GPath[(Ply * MaxM + M) * MaxP + 1];
+  IsJump := Abs(A Div 8 - B0 Div 8) = 2;
+End;
+
+{ joue le coup M ; resultat : une prise ou un pion a avance }
+Function DoMove(Var B : TBd; Ply, M : LongInt) : Boolean;
+Var F, T, Pc, K, L : LongInt;
+Begin
+  F := MFrom(Ply, M); T := MTo(Ply, M);
+  Pc := B[F];
+  L := GLen[Ply * MaxM + M];
+  B[F] := 0;
+  If IsJump(Ply, M) Then
+    For K := 0 To L - 2 Do B[GCap[(Ply * MaxM + M) * MaxP + K]] := 0;
+  If (Pc = WMan) And (T Div 8 = 0) Then Pc := WKing;
+  If (Pc = RMan) And (T Div 8 = 7) Then Pc := RKing;
+  B[T] := Pc;
+  DoMove := IsJump(Ply, M) Or (Pc = WMan) Or (Pc = RMan);
+End;
+
+Function MoveName(Ply, M : LongInt) : String;
+Var S : String; K, L : LongInt;
+Begin
+  L := GLen[Ply * MaxM + M];
+  S := SqName(GPath[(Ply * MaxM + M) * MaxP]);
+  For K := 1 To L - 1 Do
+    If IsJump(Ply, M) Then S := S + 'x' + SqName(GPath[(Ply * MaxM + M) * MaxP + K])
+    Else S := S + '-' + SqName(GPath[(Ply * MaxM + M) * MaxP + K]);
+  MoveName := S;
+End;
+
+Function Count(Var B : TBd; S : LongInt; Kings : Boolean) : LongInt;
+Var Q, N : LongInt;
+Begin
+  N := 0;
+  For Q := 0 To 63 Do
+    If SideOf(B[Q]) = S Then
+      If (Not Kings) Or IsKing(B[Q]) Then Inc(N);
+  Count := N;
+End;
+
+{ ==================================================================== }
+{ Ordinateur : alpha-beta                                               }
+{ ==================================================================== }
+
+Function Eval(Var B : TBd; S : LongInt) : LongInt;
+Var Q, V, P, R, C, W : LongInt;
+Begin
+  V := 0;
+  For Q := 0 To 63 Do
+  Begin
+    P := B[Q];
+    If P <> 0 Then
+    Begin
+      R := Q Div 8; C := Q Mod 8;
+      Case P Of
+        WMan : W := 100 + (7 - R) * 4;
+        RMan : W := 100 + R * 4;
+      Else
+        W := 165;
+      End;
+      If (C >= 2) And (C <= 5) And (R >= 2) And (R <= 5) Then W := W + 5;
+      If ((P = WMan) And (R = 7)) Or ((P = RMan) And (R = 0)) Then W := W + 8;
+      If SideOf(P) = S Then V := V + W Else V := V - W;
+    End;
+  End;
+  Eval := V;
+End;
+
+Function Search(Var B : TBd; S, Ply, Depth, Alpha, Beta : LongInt) : LongInt;
+Var M, V, Best : LongInt; T : TBd; Prog : Boolean;
+Begin
+  Gen(B, Ply, S);
+  If GN[Ply] = 0 Then
+  Begin
+    Search := -Inf + Ply;
+    Exit;
+  End;
+  { les prises se poursuivent au-dela de l'horizon }
+  If ((Depth <= 0) And Not IsJump(Ply, 0)) Or (Ply >= MaxPly - 1) Then
+  Begin
+    Search := Eval(B, S);
+    Exit;
+  End;
+  Best := -Inf - 1;
+  For M := 0 To GN[Ply] - 1 Do
+  Begin
+    T := B;
+    Prog := DoMove(T, Ply, M);
+    V := -Search(T, Opp(S), Ply + 1, Depth - 1, -Beta, -Alpha);
+    If V > Best Then Best := V;
+    If V > Alpha Then Alpha := V;
+    If Alpha >= Beta Then
+    Begin
+      Search := Best;
+      Exit;
+    End;
+  End;
+  Search := Best;
+End;
+
+{ meilleur coup de S (indice dans GN[0]) ; au hasard entre coups egaux }
+Function BestMove(S : LongInt) : LongInt;
+Var M, V, Best, Raw, BestM, Depth, Sc : LongInt; T : TBd; Prog : Boolean;
+Begin
+  Case Level Of
+    0 : Depth := 2;
+    2 : Depth := 7;
+  Else
+    Depth := 4;
+  End;
+  Gen(Bd, 0, S);
+  BestM := 0; Best := -Inf - 100; Raw := -Inf - 2;
+  For M := 0 To GN[0] - 1 Do
+  Begin
+    T := Bd;
+    Prog := DoMove(T, 0, M);
+    If Level = 0 Then
+    Begin
+      V := -Search(T, Opp(S), 1, Depth - 1, -Inf - 2, Inf + 2);
+      Sc := V + Rnd(60);
+    End
+    Else
+    Begin
+      V := -Search(T, Opp(S), 1, Depth - 1, -Inf - 2, -(Raw - 1));
+      Sc := V * 4 + Rnd(3);
+    End;
+    If V > Raw Then Raw := V;
+    If Sc > Best Then
+    Begin
+      Best := Sc; BestM := M;
+    End;
+  End;
+  BestMove := BestM;
+End;
+
+{ ==================================================================== }
+
+Procedure FBar(X1, Y1, X2, Y2, C : LongInt);
+Var Rc : Array[0..3] Of LongInt;
+Begin
+  If (X2 < X1) Or (Y2 < Y1) Then Exit;
+  Rc[0] := X1; Rc[1] := CH - 1 - Y2; Rc[2] := X2 + 1; Rc[3] := CH - Y1;
+  Dummy := WinFillRect(Hps, LongInt(@Rc), C);
+End;
+
+Procedure Edge(X1, Y1, X2, Y2, Lt, Dk : LongInt);
+Begin
+  FBar(X1, Y1, X2, Y1, Lt); FBar(X1, Y1, X1, Y2, Lt);
+  FBar(X1, Y2, X2, Y2, Dk); FBar(X2, Y1, X2, Y2, Dk);
+End;
+
+Procedure OutTxt(X, Y : LongInt; S : String; Fg, Bg : LongInt);
+Var Rc : Array[0..3] Of LongInt;
+Begin
+  If S = '' Then Exit;
+  PutZ(LongInt(@TxtBuf), S);
+  Rc[0] := X; Rc[1] := CH - Y - 16; Rc[2] := X + Length(S) * 8; Rc[3] := CH - Y;
+  Dummy := WinDrawText(Hps, Length(S), LongInt(@TxtBuf), LongInt(@Rc), Fg, Bg, 0);
+End;
+
+{ texte agrandi deux fois (police du VGA) }
+Procedure BigText(X, Y : LongInt; S : String; C, Bg : LongInt);
+Var I, R, K, B, Run : LongInt;
+Begin
+  If FontH = 0 Then
+  Begin
+    OutTxt(X, Y + 8, S, C, Bg);
+    Exit;
+  End;
+  For I := 1 To Length(S) Do
+    For R := 0 To FontH - 1 Do
+    Begin
+      B := Font[Ord(S[I]) * FontH + R];
+      K := 0;
+      While K < 8 Do
+        If (B And ($80 Shr K)) <> 0 Then
+        Begin
+          Run := K;
+          While (K < 8) And ((B And ($80 Shr K)) <> 0) Do Inc(K);
+          FBar(X + (I - 1) * 16 + Run * 2, Y + R * 2, X + (I - 1) * 16 + K * 2 - 1, Y + R * 2 + 1, C);
+        End
+        Else Inc(K);
+    End;
+End;
+
+{ disque plein de rayon R centre en (X, Y) }
+Procedure Disc(X, Y, R, C : LongInt);
+Var Dy, W, Rr : LongInt;
+Begin
+  Rr := R * R + R;
+  For Dy := -R To R Do
+  Begin
+    W := 0;
+    While (W + 1) * (W + 1) + Dy * Dy <= Rr Do Inc(W);
+    FBar(X - W, Y + Dy, X + W, Y + Dy, C);
+  End;
+End;
+
+{ ==================================================================== }
+{ Dessin (Y vers le bas)                                                }
+{ ==================================================================== }
+
+{ pion ou dame P centre en (X, Y) }
+Procedure Piece(X, Y, P : LongInt);
+Var C, Ci : LongInt;
+Begin
+  If SideOf(P) = SW Then
+  Begin
+    C := CLR_WHITE; Ci := CLR_PALEGRAY;
+  End
+  Else
+  Begin
+    C := CLR_RED; Ci := CLR_DARKRED;
+  End;
+  Disc(X + 2, Y + 3, Rad, CLR_BLACK);
+  Disc(X, Y, Rad, CLR_BLACK);
+  Disc(X, Y, Rad - 1, Ci);
+  Disc(X - 1, Y - 2, Rad - 3, C);
+  Disc(X - 1, Y - 2, Rad - 8, Ci);
+  Disc(X - 1, Y - 2, Rad - 9, C);
+  If IsKing(P) Then
+  Begin
+    { couronne }
+    FBar(X - 8, Y + 1, X + 6, Y + 4, CLR_YELLOW);
+    FBar(X - 8, Y - 6, X - 6, Y + 1, CLR_YELLOW);
+    FBar(X - 2, Y - 8, X, Y + 1, CLR_YELLOW);
+    FBar(X + 4, Y - 6, X + 6, Y + 1, CLR_YELLOW);
+    FBar(X - 8, Y + 4, X + 6, Y + 4, CLR_BROWN);
+  End;
+End;
+
+Function HumanToMove : Boolean;
+Begin
+  HumanToMove := (Over = 0) And Not IsCpu(Turn) And (Thinking = 0);
+End;
+
+{ la case T est-elle l'arrivee d'un coup du pion choisi ? }
+Function IsDest(T : LongInt) : Boolean;
+Var M : LongInt;
+Begin
+  IsDest := False;
+  If (Sel < 0) Or Not HumanToMove Then Exit;
+  For M := 0 To GN[0] - 1 Do
+    If (MFrom(0, M) = Sel) And (MTo(0, M) = T) Then IsDest := True;
+End;
+
+Procedure DrawCell(Q : LongInt);
+Var X, Y : LongInt;
+Begin
+  X := GX + 2 + (Q Mod 8) * Cell; Y := GY + 2 + (Q Div 8) * Cell;
+  If ((Q Div 8) + (Q Mod 8)) Mod 2 = 0 Then FBar(X, Y, X + Cell - 1, Y + Cell - 1, CLR_PALEGRAY)
+  Else FBar(X, Y, X + Cell - 1, Y + Cell - 1, CLR_DARKGRAY);
+  If (Q = LastF) Or (Q = LastT) Then Edge(X + 1, Y + 1, X + Cell - 2, Y + Cell - 2, CLR_CYAN, CLR_CYAN);
+  If Bd[Q] <> 0 Then Piece(X + Cell Div 2, Y + Cell Div 2, Bd[Q]);
+  If Q = Sel Then
+  Begin
+    Edge(X + 1, Y + 1, X + Cell - 2, Y + Cell - 2, CLR_YELLOW, CLR_YELLOW);
+    Edge(X + 2, Y + 2, X + Cell - 3, Y + Cell - 3, CLR_YELLOW, CLR_YELLOW);
+  End;
+  If IsDest(Q) Then
+  Begin
+    Disc(X + Cell Div 2, Y + Cell Div 2, 6, CLR_BLACK);
+    Disc(X + Cell Div 2, Y + Cell Div 2, 5, CLR_YELLOW);
+  End;
+  If (Q = SelC) And (Over = 0) And Not IsCpu(Turn) Then
+    Edge(X + 3, Y + 3, X + Cell - 4, Y + Cell - 4, CLR_BLUE, CLR_BLUE);
+End;
+
+Procedure DrawBoard;
+Var K, W : LongInt;
+Begin
+  W := 8 * Cell + 4;
+  Edge(GX - 2, GY - 2, GX + W + 1, GY + W + 1, CLR_DARKGRAY, CLR_WHITE);
+  FBar(GX - 1, GY - 1, GX + W, GY + W, CLR_BLACK);
+  For K := 0 To 63 Do DrawCell(K);
+End;
+
+Procedure Button(X, Y, W, H : LongInt; S : String);
+Begin
+  FBar(X, Y, X + W - 1, Y + H - 1, CLR_PALEGRAY);
+  Edge(X, Y, X + W - 1, Y + H - 1, CLR_WHITE, CLR_BLACK);
+  Edge(X + 1, Y + 1, X + W - 2, Y + H - 2, CLR_PALEGRAY, CLR_DARKGRAY);
+  OutTxt(X + (W - Length(S) * 8) Div 2, Y + (H - 16) Div 2, S, CLR_BLACK, CLR_PALEGRAY);
+End;
+
+Procedure SideBox(Y, S : LongInt);
+Var P : LongInt;
+Begin
+  FBar(PnX, Y, PnX + PW - 1, Y + 53, CLR_WHITE);
+  Edge(PnX, Y, PnX + PW - 1, Y + 53, CLR_DARKGRAY, CLR_WHITE);
+  If (Turn = S) And (Over = 0) Then
+  Begin
+    Edge(PnX + 1, Y + 1, PnX + PW - 2, Y + 52, CLR_BLUE, CLR_BLUE);
+    Edge(PnX + 2, Y + 2, PnX + PW - 3, Y + 51, CLR_BLUE, CLR_BLUE);
+  End;
+  If S = SW Then P := WMan Else P := RMan;
+  Piece(PnX + 26, Y + 26, P);
+  OutTxt(PnX + 52, Y + 4, SideName(S), CLR_BLACK, CLR_WHITE);
+  If IsCpu(S) Then OutTxt(PnX + 108, Y + 4, 'ordinateur', CLR_DARKGRAY, CLR_WHITE)
+  Else If Mode = 0 Then OutTxt(PnX + 108, Y + 4, 'vous', CLR_DARKGRAY, CLR_WHITE);
+  OutTxt(PnX + 52, Y + 20, 'Pions : ' + IStr(Count(Bd, S, False) - Count(Bd, S, True)), CLR_DARKBLUE, CLR_WHITE);
+  OutTxt(PnX + 52, Y + 36, 'Dames : ' + IStr(Count(Bd, S, True)), CLR_DARKBLUE, CLR_WHITE);
+End;
+
+Procedure DrawPanel;
+Var K, First, Y : LongInt; S : String;
+Begin
+  BigText(PnX + (PW - 8 * 16) Div 2, GY + 2, 'CHECKERS', CLR_DARKRED, CLR_PALEGRAY);
+  SideBox(GY + 44, SR);
+  SideBox(GY + 104, SW);
+  If Mode = 0 Then
+  Begin
+    Case Level Of
+      0 : S := 'Facile';
+      2 : S := 'Difficile';
+    Else
+      S := 'Moyen';
+    End;
+    OutTxt(PnX, GY + 164, 'Niveau : ' + S, CLR_BLACK, CLR_PALEGRAY);
+  End
+  Else OutTxt(PnX, GY + 164, 'Deux joueurs', CLR_BLACK, CLR_PALEGRAY);
+  { derniers coups }
+  FBar(PnX, GY + 184, PnX + PW - 1, GY + 292, CLR_WHITE);
+  Edge(PnX, GY + 184, PnX + PW - 1, GY + 292, CLR_DARKGRAY, CLR_WHITE);
+  First := NHist - 6;
+  If First < 0 Then First := 0;
+  Y := GY + 188;
+  For K := First To NHist - 1 Do
+  Begin
+    S := IStr(K + 1) + '. ' + MoveTxt[K];
+    If HTurn[K] = SW Then OutTxt(PnX + 6, Y, S, CLR_BLACK, CLR_WHITE)
+    Else OutTxt(PnX + 6, Y, S, CLR_DARKRED, CLR_WHITE);
+    Y := Y + 17;
+  End;
+  Button(PnX, GY + 304, PW, 30, 'Nouvelle partie');
+  Button(PnX, GY + 340, PW, 30, 'Annuler le coup');
+End;
+
+Procedure DrawStatus;
+Begin
+  FBar(0, CH - 22, CW - 1, CH - 1, CLR_PALEGRAY);
+  Edge(2, CH - 21, CW - 3, CH - 2, CLR_DARKGRAY, CLR_WHITE);
+  OutTxt(8, CH - 19, Msg, CLR_BLACK, CLR_PALEGRAY);
+End;
+
+Procedure PaintAll(H : LongInt);
+Begin
+  Hps := WinBeginPaint(H, 0, 0);
+  FBar(0, 0, CW - 1, CH - 1, CLR_PALEGRAY);
+  DrawBoard;
+  DrawPanel;
+  DrawStatus;
+  Dummy := WinEndPaint(Hps);
+End;
+
+Procedure Redraw;
+Begin
+  Dummy := WinInvalidateRect(Client, 0, 0);
+End;
+
+{ ==================================================================== }
+{ Partie                                                                }
+{ ==================================================================== }
+
+Procedure SetMark(Id : LongInt; On : Boolean);
+Var M : LongInt;
+Begin
+  M := WinWindowFromID(Frame, $8005);
+  If M = 0 Then Exit;
+  If On Then Dummy := WinSendMsg(M, MM_SETITEMATTR, Id Or $10000, MIA_CHECKED Or (MIA_CHECKED Shl 16))
+  Else Dummy := WinSendMsg(M, MM_SETITEMATTR, Id Or $10000, MIA_CHECKED);
+End;
+
+Procedure SetMarks;
+Begin
+  SetMark(CM_VSCPU, Mode = 0); SetMark(CM_TWO, Mode = 1);
+  SetMark(CM_EASY, Level = 0); SetMark(CM_MEDIUM, Level = 1); SetMark(CM_HARD, Level = 2);
+  SetMark(CM_CPUFIRST, CpuFirst <> 0);
+End;
+
+Procedure TurnMsg;
+Var M : LongInt; Jump : Boolean;
+Begin
+  Jump := (GN[0] > 0) And IsJump(0, 0);
+  If IsCpu(Turn) Then Msg := 'L''ordinateur r' + Chr(130) + 'fl' + Chr(130) + 'chit...'
+  Else
+  Begin
+    If Mode = 0 Then Msg := 'A vous (blancs) : ' Else Msg := 'Au tour des ' + SideName(Turn) + ' : ';
+    If Jump Then Msg := Msg + 'prise obligatoire !' Else Msg := Msg + 'cliquez un pion, puis sa case d''arriv' +
+      Chr(130) + 'e.';
+  End;
+  M := 0;
+End;
+
+Procedure GameOver(W : LongInt; Why : String);
+Var S : String;
+Begin
+  Over := 1; Sel := -1;
+  If W = 0 Then S := 'Partie nulle : ' + Why
+  Else S := 'Les ' + SideName(W) + ' gagnent : ' + Why;
+  Msg := S + '  F2 : nouvelle partie.';
+  Redraw;
+  If AutoAll <> 0 Then Exit;
+  If (Mode = 0) And (W = SW) Then S := S + Chr(10) + 'Bravo, vous avez battu l''ordinateur !'
+  Else If (Mode = 0) And (W = SR) Then S := S + Chr(10) + 'L''ordinateur gagne cette fois.';
+  If Ask(S + Chr(10) + Chr(10) + 'Une nouvelle partie ?', 'Checkers', MB_YESNO Or MB_QUERY) = MBID_YES Then
+  Begin
+    Over := 0;
+    Dummy := WinPostMsg(Client, WM_COMMAND, CM_NEW, 0);
+  End;
+End;
+
+{ joueur suivant : fin de partie s'il ne peut plus jouer }
+Procedure NextTurn;
+Begin
+  Sel := -1;
+  Gen(Bd, 0, Turn);
+  If GN[0] = 0 Then
+  Begin
+    If Count(Bd, Turn, False) = 0 Then GameOver(Opp(Turn), 'les ' + SideName(Turn) + ' n''ont plus de pion.')
+    Else GameOver(Opp(Turn), 'les ' + SideName(Turn) + ' ne peuvent plus jouer.');
+    Exit;
+  End;
+  If NoProg >= 80 Then
+  Begin
+    GameOver(0, '40 coups sans prise ni pion avanc' + Chr(130) + '.');
+    Exit;
+  End;
+  TurnMsg;
+  If IsCpu(Turn) Then Thinking := 2;
+  Redraw;
+End;
+
+Procedure NewGame;
+Var Q : LongInt;
+Begin
+  For Q := 0 To 63 Do
+  Begin
+    Bd[Q] := 0;
+    If ((Q Div 8) + (Q Mod 8)) Mod 2 = 1 Then
+    Begin
+      If Q Div 8 <= 2 Then Bd[Q] := RMan;
+      If Q Div 8 >= 5 Then Bd[Q] := WMan;
+    End;
+  End;
+  If CpuFirst <> 0 Then Turn := SR Else Turn := SW;
+  Over := 0; Sel := -1; SelC := 42; LastF := -1; LastT := -1; NHist := 0; NoProg := 0; Thinking := 0;
+  NextTurn;
+End;
+
+Procedure Play(M : LongInt);
+Begin
+  If NHist < MaxHist Then
+  Begin
+    Hist[NHist] := Bd;
+    HTurn[NHist] := Turn; HNoProg[NHist] := NoProg; HLastF[NHist] := LastF; HLastT[NHist] := LastT;
+    MoveTxt[NHist] := MoveName(0, M);
+    Inc(NHist);
+  End;
+  LastF := MFrom(0, M); LastT := MTo(0, M);
+  If DoMove(Bd, 0, M) Then NoProg := 0 Else Inc(NoProg);
+  Turn := Opp(Turn);
+  NextTurn;
+End;
+
+Procedure CpuMove;
+Begin
+  If (Over <> 0) Or Not IsCpu(Turn) Then
+  Begin
+    Thinking := 0;
+    Exit;
+  End;
+  Play(BestMove(Turn));
+  If Not IsCpu(Turn) Then Thinking := 0;
+End;
+
+{ annuler : jusqu'au dernier coup du joueur (contre l'ordinateur) }
+Procedure Undo;
+Begin
+  If (NHist = 0) Or (Thinking <> 0) Then
+  Begin
+    Dummy := WinAlarm(HWND_DESKTOP, 0);
+    Exit;
+  End;
+  Repeat
+    Dec(NHist);
+    Bd := Hist[NHist];
+    Turn := HTurn[NHist]; NoProg := HNoProg[NHist]; LastF := HLastF[NHist]; LastT := HLastT[NHist];
+  Until (NHist = 0) Or Not IsCpu(Turn);
+  Over := 0;
+  NextTurn;
+End;
+
+{ clic (ou Entree) sur la case Q }
+Procedure Choose(Q : LongInt);
+Var M, Any, Jump : LongInt;
+Begin
+  If Not HumanToMove Then Exit;
+  Gen(Bd, 0, Turn);
+  If Sel >= 0 Then
+    For M := 0 To GN[0] - 1 Do
+      If (MFrom(0, M) = Sel) And (MTo(0, M) = Q) Then
+      Begin
+        Play(M);
+        Exit;
+      End;
+  If SideOf(Bd[Q]) = Turn Then
+  Begin
+    Any := 0;
+    For M := 0 To GN[0] - 1 Do If MFrom(0, M) = Q Then Any := 1;
+    If Any <> 0 Then
+    Begin
+      Sel := Q;
+      TurnMsg;
+    End
+    Else
+    Begin
+      Dummy := WinAlarm(HWND_DESKTOP, 0);
+      Jump := 0;
+      If (GN[0] > 0) And IsJump(0, 0) Then Jump := 1;
+      If Jump <> 0 Then Msg := 'Prise obligatoire : un autre pion doit prendre.'
+      Else Msg := 'Ce pion ne peut pas avancer.';
+      Sel := -1;
+    End;
+    Redraw;
+    Exit;
+  End;
+  If Sel >= 0 Then Dummy := WinAlarm(HWND_DESKTOP, 0);
+  Sel := -1;
+  Redraw;
+End;
+
+Procedure SetMode(M : LongInt);
+Begin
+  Mode := M;
+  SetMarks;
+  NewGame;
+End;
+
+Procedure Command(Id : LongInt);
+Begin
+  Case Id Of
+    CM_NEW : NewGame;
+    CM_UNDO : Undo;
+    CM_CPUFIRST : Begin CpuFirst := 1 - CpuFirst; SetMarks; NewGame; End;
+    CM_VSCPU : SetMode(0);
+    CM_TWO : SetMode(1);
+    CM_EASY : Begin Level := 0; SetMarks; Redraw; End;
+    CM_MEDIUM : Begin Level := 1; SetMarks; Redraw; End;
+    CM_HARD : Begin Level := 2; SetMarks; Redraw; End;
+    CM_QUIT : Dummy := WinPostMsg(Client, WM_CLOSE, 0, 0);
+    CM_RULES : Begin
+      LClr;
+      LAdd('' + 'Dames anglaises (checkers) sur les cases fonc' + Chr(130) + 'es. Un pion avance ' +
+           'd''une case en diagonale ; il prend en sautant par-dessus un pion adverse voisin ');
+      LAdd('' + '(vers l''avant) et continue tant qu''il peut prendre (rafle). La prise est ' +
+           'obligatoire. Un pion qui atteint la derni' + Chr(138) + 're rang' + Chr(130) + 'e ');
+      LAdd('' + 'devient une dame (couronne), qui avance et prend dans les quatre directions. On ' +
+           'perd quand on n''a plus de pion ou plus de coup ; 40 coups de chaque c' + Chr(147) + 't' + Chr(130) +
+           ' sans prise ni pion avanc' + Chr(130) + ' : partie nulle.' + Chr(10) + Chr(10));
+      LAdd('' + 'Souris : un pion puis une case marqu' + Chr(130) + 'e d''un point (une rafle ' +
+           'se joue sur sa case d''arriv' + Chr(130) + 'e). Clavier : fl' + Chr(138) + 'ches, ' + 'Entr' +
+           Chr(130) + 'e, ' + Chr(144) + 'chap, Ctrl+Z (annuler), F2 (nouvelle partie).');
+      Dummy := LMsgBox('Checkers - R' + Chr(138) + 'gles', MB_OK Or MB_INFORMATION);
+    End;
+    CM_ABOUT : Dummy := Ask('Checkers pour OS/2-0 (Presentation Manager), port' + Chr(130) + ' du prototype ' +
+                            'CHECKERS.PAS de 7iles : dames anglaises contre l''ordinateur (alpha-b' + Chr(130) +
+                            'ta) ou ' + Chr(133) + ' deux joueurs.' + Chr(10) + 'Programme ' + Chr(130) + 'crit en ' +
+                            'Pascal et compil' + Chr(130) + ' par OS2PC.', 'A propos de Checkers',
+                            MB_OK Or MB_INFORMATION);
+  End;
+End;
+
+Procedure Click(Mx, My : LongInt);
+Var X, Y, C, R : LongInt;
+Begin
+  X := Mx; Y := CH - 1 - My;
+  If (X >= GX + 2) And (Y >= GY + 2) Then
+  Begin
+    C := (X - GX - 2) Div Cell; R := (Y - GY - 2) Div Cell;
+    If (C < 8) And (R < 8) Then
+    Begin
+      SelC := R * 8 + C;
+      Choose(SelC);
+      Exit;
+    End;
+  End;
+  If (X >= PnX) And (X < PnX + PW) Then
+  Begin
+    If (Y >= GY + 304) And (Y < GY + 334) Then NewGame
+    Else If (Y >= GY + 340) And (Y < GY + 370) Then Undo;
+  End;
+End;
+
+Function KeyChar(Mp1, Mp2 : LongInt) : Boolean;
+Var Fl, Ch, Vk : LongInt;
+Begin
+  KeyChar := True;
+  Fl := Lo16(Mp1); Ch := Lo16(Mp2) And 255; Vk := Hi16(Mp2);
+  If (Fl And KC_KEYUP) <> 0 Then
+  Begin
+    KeyChar := False;
+    Exit;
+  End;
+  If (Fl And KC_CTRL) <> 0 Then
+  Begin
+    If (Ch = 26) Or (Ch = Ord('z')) Or (Ch = Ord('Z')) Then Undo Else KeyChar := False;
+    Exit;
+  End;
+  If (Fl And KC_VIRTUALKEY) <> 0 Then
+  Begin
+    If Vk = VK_F1 Then Begin Command(CM_RULES); Exit; End;
+    If Vk = VK_F2 Then Begin Command(CM_NEW); Exit; End;
+    If Vk = VK_LEFT Then Begin If SelC Mod 8 > 0 Then Dec(SelC); Redraw; Exit; End;
+    If Vk = VK_RIGHT Then Begin If SelC Mod 8 < 7 Then Inc(SelC); Redraw; Exit; End;
+    If Vk = VK_UP Then Begin If SelC >= 8 Then SelC := SelC - 8; Redraw; Exit; End;
+    If Vk = VK_DOWN Then Begin If SelC < 56 Then SelC := SelC + 8; Redraw; Exit; End;
+    If Vk = VK_ESC Then Begin Sel := -1; Redraw; Exit; End;
+    If (Vk = VK_NEWLINE) Or (Vk = VK_ENTER) Or (Vk = VK_SPACE) Then Begin Choose(SelC); Exit; End;
+  End;
+  If ((Fl And KC_CHAR) <> 0) And (Ch = 32) Then
+  Begin
+    Choose(SelC);
+    Exit;
+  End;
+  KeyChar := False;
+End;
+
+Function MainProc(H, Msg, Mp1, Mp2 : LongInt) : LongInt;
+Var Rc : Array[0..3] Of LongInt;
+Begin
+  MainProc := 0;
+  Case Msg Of
+    WM_SIZE :
+      Begin
+        Dummy := WinQueryWindowRect(H, LongInt(@Rc));
+        CW := Rc[2]; CH := Rc[3];
+      End;
+    WM_PAINT : PaintAll(H);
+    WM_TIMER :
+      If Lo16(Mp1) = 1 Then
+        If Thinking > 0 Then
+        Begin
+          Dec(Thinking);
+          If Thinking = 0 Then
+          Begin
+            Thinking := 1;
+            CpuMove;
+          End;
+        End;
+    WM_BUTTON1DOWN :
+      Begin
+        Dummy := WinSetFocus(HWND_DESKTOP, H);
+        Click(S16(Mp1), S16(Mp1 Shr 16));
+        MainProc := 1;
+      End;
+    WM_COMMAND : Command(Lo16(Mp1));
+    WM_CHAR :
+      If Not KeyChar(Mp1, Mp2) Then MainProc := WinDefWindowProc(H, Msg, Mp1, Mp2) Else MainProc := 1;
+    WM_CLOSE : Dummy := WinPostMsg(H, WM_QUIT, 0, 0);
+  Else
+    MainProc := WinDefWindowProc(H, Msg, Mp1, Mp2);
+  End;
+End;
+
+{ ==================================================================== }
+{ Menus                                                                 }
+{ ==================================================================== }
+
+Procedure MB(V : LongInt);
+Begin
+  MenuT[MenuLen] := V And 255;
+  Inc(MenuLen);
+End;
+
+Procedure MW(V : LongInt);
+Begin
+  MB(V And 255); MB((V Shr 8) And 255);
+End;
+
+Function MenuOpen : LongInt;
+Begin
+  MenuOpen := MenuLen;
+  MW(0); MW(0); MW(0);
+End;
+
+Procedure MenuClose(H, Count : LongInt);
+Begin
+  WrW(LongInt(@MenuT) + H, MenuLen - H);
+  WrW(LongInt(@MenuT) + H + 4, Count);
+End;
+
+Procedure MItem(Style, Attr, Id : LongInt; S : String);
+Var K : LongInt;
+Begin
+  MW(Style); MW(Attr); MW(Id);
+  If (Style And MIS_SEPARATOR) = 0 Then
+  Begin
+    For K := 1 To Length(S) Do MB(Ord(S[K]));
+    MB(0);
+  End;
+End;
+
+{ police 8 x 16 du VGA (VIOCALLS) pour les textes agrandis }
+Procedure LoadFont;
+Var P, K : LongInt; Inf : Array[0..15] Of Byte;
+Begin
+  FontH := 0;
+  For K := 0 To 15 Do Inf[K] := 0;
+  WrW(LongInt(@Inf), 14); WrW(LongInt(@Inf) + 2, 1);
+  If VioGetFont(LongInt(@Inf), 0) <> 0 Then Exit;
+  P := RdL(LongInt(@Inf) + 8);
+  K := Inf[6] Or (Inf[7] Shl 8);
+  If (P = 0) Or (K < 8) Or (K > 16) Then Exit;
+  FontH := K;
+  For K := 0 To 256 * FontH - 1 Do Font[K] := RdB(P + K);
+End;
+
+Var
+  Fl, H0, H1, H2, ScrW, ScrH, Fw, Fh, M, K, E, X, Y : LongInt;
+  Dt : Array[0..15] Of Byte;
+  Rc : Array[0..3] Of LongInt;
+  S : String;
+
+BEGIN
+  FillChar(Dt, SizeOf(Dt), 0);
+  Dummy := DosGetDateTime(LongInt(@Dt));
+  Seed := Dt[0] * 3600 + Dt[1] * 60 + Dt[2] + Dt[3] * 7919;
+  Msg := ''; AutoAll := 0; Mode := 0; Level := 1; CpuFirst := 0; Over := 1; Thinking := 0; Sel := -1;
+  Client := 0;
+  For K := 1 To ParamCount Do
+  Begin
+    S := ParamStr(K);
+    If (Length(S) > 6) And ((Copy(S, 1, 6) = '/SEED:') Or (Copy(S, 1, 6) = '/seed:')) Then
+      Val(Copy(S, 7, 20), Seed, E);
+    If (S = '/AUTO') Or (S = '/auto') Then AutoAll := 1;
+  End;
+  Hab := WinInitialize(0);
+  Hmq := WinCreateMsgQueue(Hab, 64);
+  LoadFont;
+  Dummy := WinRegisterClass(Hab, Z('CHECKERS'), LongInt(@MainProc), 0, 0);
+  Fl := FCF_TITLEBAR Or FCF_SYSMENU Or FCF_MINBUTTON Or FCF_DLGBORDER Or FCF_TASKLIST;
+  Frame := WinCreateStdWindow(HWND_DESKTOP, 0, LongInt(@Fl), Z('CHECKERS'), Z2('Checkers'), 0, 0, 0, LongInt(@Client));
+  MenuLen := 0;
+  H0 := MenuOpen;
+  MItem(MIS_TEXT Or MIS_SUBMENU, 0, 100, '~Partie');
+  H1 := MenuOpen;
+  MItem(MIS_TEXT, 0, CM_NEW, '~Nouvelle partie' + Chr(9) + 'F2');
+  MItem(MIS_TEXT, 0, CM_UNDO, '~Annuler le coup' + Chr(9) + 'Ctrl+Z');
+  MItem(MIS_TEXT, 0, CM_CPUFIRST, 'Les rouges ~commencent');
+  MItem(MIS_SEPARATOR, 0, 0, '');
+  MItem(MIS_TEXT, MIA_CHECKED, CM_VSCPU, '~Contre l''ordinateur');
+  MItem(MIS_TEXT, 0, CM_TWO, '~Deux joueurs');
+  MItem(MIS_SEPARATOR, 0, 0, '');
+  MItem(MIS_TEXT, 0, CM_EASY, '~Facile');
+  MItem(MIS_TEXT, MIA_CHECKED, CM_MEDIUM, '~Moyen');
+  MItem(MIS_TEXT, 0, CM_HARD, 'Di~fficile');
+  MItem(MIS_SEPARATOR, 0, 0, '');
+  MItem(MIS_TEXT, 0, CM_QUIT, '~Quitter');
+  MenuClose(H1, 12);
+  MItem(MIS_TEXT Or MIS_SUBMENU, 0, 300, 'A~ide');
+  H2 := MenuOpen;
+  MItem(MIS_TEXT, 0, CM_RULES, '~R' + Chr(138) + 'gles du jeu' + Chr(9) + 'F1');
+  MItem(MIS_TEXT, 0, CM_ABOUT, '~A propos de Checkers');
+  MenuClose(H2, 2);
+  MenuClose(H0, 2);
+  M := WinCreateMenu(Frame, LongInt(@MenuT));
+  Rc[0] := 0; Rc[1] := 0; Rc[2] := CWant; Rc[3] := CHWant;
+  Dummy := WinCalcFrameRect(Frame, LongInt(@Rc), 0);
+  Fw := Rc[2] - Rc[0]; Fh := Rc[3] - Rc[1];
+  ScrW := WinQuerySysValue(HWND_DESKTOP, 20); ScrH := WinQuerySysValue(HWND_DESKTOP, 21);
+  X := (ScrW - Fw) Div 2; Y := (ScrH - Fh) Div 2;
+  If X < 0 Then X := 0;
+  If Y < 0 Then Y := ScrH - Fh;
+  Dummy := WinSetWindowPos(Frame, HWND_TOP, X, Y, Fw, Fh, SWP_SIZE Or SWP_MOVE Or SWP_ZORDER Or SWP_SHOW Or
+                           SWP_ACTIVATE);
+  SetMarks;
+  NewGame;
+  Dummy := WinStartTimer(Hab, Client, 1, 300);
+  Dummy := WinSetFocus(HWND_DESKTOP, Client);
+  While WinGetMsg(Hab, LongInt(@Qmsg), 0, 0, 0) <> 0 Do Dummy := WinDispatchMsg(Hab, LongInt(@Qmsg));
+  Dummy := WinDestroyWindow(Frame);
+END.
