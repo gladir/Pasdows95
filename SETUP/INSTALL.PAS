@@ -2582,12 +2582,13 @@ Begin
     configuration, la Connexion Bureau a distance et le Developer Kit
     (Pascal Developer, Pasdows Debugger, compilateur WPC), la
     Virtualisation (VIRTUAL.EXE), WorDium, Excelsior, North
-    Commander (NC.EXE), CorailDRAW (CORELDRW.EXE) et les jeux d'OS2-0
-    (Barbu, Bataille, Casse-Brique, Missiles, Invasion, L25, Machine a
-    boule, Mahjong, Sudoku, Othello, TileMan, Hex 2048, Backgammon,
-    Poker, Billard, Checkers, Yahtzee, Bataille navale) sont toujours
-    installes ; le
-    morceau d'exemple suit les sons du systeme }
+    Commander (NC.EXE), CorailDRAW (CORELDRW.EXE), Manette de jeu
+    (MANETTE.EXE, avec GAMEPAD.DLL) et les jeux d'OS2-0 (Barbu,
+    Bataille, Casse-Brique, Missiles, Invasion, L25, Machine a boule,
+    Mahjong, Sudoku, Othello, TileMan, Hex 2048, Backgammon, Poker,
+    Billard, Checkers, Yahtzee, Bataille navale, Histoire de petite
+    ferme) sont toujours installes ; le morceau d'exemple suit les sons
+    du systeme }
   If (N = 'AURORE.MP3') And Not CompSnd Then Exit;
   If (E = '.EXE') And (N <> 'COMMAND.EXE') And (N <> 'PAINT.EXE') And
      (N <> 'CALC.EXE') And (N <> 'TASKMGR.EXE') And (N <> 'DXDIAG.EXE') And
@@ -2613,7 +2614,8 @@ Begin
      (N <> 'BACKGAM.EXE') And (N <> 'POKER.EXE') And
      (N <> 'BILLARD.EXE') And (N <> 'CHECKERS.EXE') And
      (N <> 'YATHZEE.EXE') And (N <> 'BATTLE.EXE') And
-     (N <> 'CORELDRW.EXE') And Not CompEx Then
+     (N <> 'CORELDRW.EXE') And (N <> 'FERME.EXE') And
+     (N <> 'MANETTE.EXE') And Not CompEx Then
     Exit;
   WantFile := True;
 End;

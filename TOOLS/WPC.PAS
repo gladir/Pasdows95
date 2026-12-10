@@ -281,6 +281,8 @@ Var
   AsmNative  : Boolean;
   BcHashReady : Boolean;      { tables de hachage des labels a initialiser }
   ImageBaseDir : LongInt;     { directive IMAGEBASE (0 = base par defaut) }
+  RealIoDir : Boolean;        { directive REALIO ON : vrais IN/OUT en Win32
+                                (pilotes de Pasdows, anneau 0) }
   StackResDir : LongInt;      { directive M en Win32 : pile du fil principal (0 = 1 Mo) }
   PEImgBase  : LongInt;
   AsmBlockSeq: LongInt;
@@ -2668,6 +2670,10 @@ Begin
     StackResDir := ParseImageBase(Arg)
   Else If Dir = 'IMAGEBASE' Then
     ImageBaseDir := ParseImageBase(Arg)
+  Else If Dir = 'REALIO' Then
+    { IN/OUT de l asm assembles tels quels (et non emules) : pour les
+      pilotes de Pasdows 95, qui tournent en anneau 0 }
+    RealIoDir := Pos('OFF', StrUpperCase(Arg)) = 0
   Else If (Dir = 'I') Or (Dir = 'INCLUDE') Then
   Begin
     { Supprimer quotes eventuelles }
@@ -5913,7 +5919,7 @@ Begin
       Begin
         If Not BcAssembleSys(S) Then BcAssemble(S);
       End
-      Else If (Opts.DestTarget = DEST_OS2) And ((Copy(S, 1, 3) = 'IN ') Or (Copy(S, 1, 4) = 'OUT ')) Then
+      Else If ((Opts.DestTarget = DEST_OS2) Or RealIoDir) And ((Copy(S, 1, 3) = 'IN ') Or (Copy(S, 1, 4) = 'OUT ')) Then
       Begin
         If Not BcAssembleSys(S) Then BcAssemble(S);
       End
@@ -31913,17 +31919,19 @@ Begin
   Else
     Op1 := AsmTrimSpaces(Rest);
 
+  { CALL/JMP vers une procedure Pascal : nom decore _TPF_xxx (natif comme
+    Win32 ; le nom nu n'est pas une etiquette de code) }
+  If ((Up = 'CALL') Or (Up = 'JMP')) And (Op2 = '') Then
+    For I := 0 To ProcCount - 1 Do
+      If ProcTab^[I]^.Name = StrUpperCase(Op1) Then
+      Begin
+        EmitInstr(Up + ' ' + ProcTab^[I]^.MangledName);
+        Exit;
+      End;
+
   { --- Noyau OS/2 (-COS2KRNL) : assembleur 80386 natif --- }
   If AsmNative Then
   Begin
-    { CALL/JMP vers une procedure Pascal : nom decore _TPF_xxx }
-    If ((Up = 'CALL') Or (Up = 'JMP')) And (Op2 = '') Then
-      For I := 0 To ProcCount - 1 Do
-        If ProcTab^[I]^.Name = StrUpperCase(Op1) Then
-        Begin
-          EmitInstr(Up + ' ' + ProcTab^[I]^.MangledName);
-          Exit;
-        End;
     { LOOP : DEC ECX / JNZ (LOOP n existe pas dans le mini-assembleur) }
     If (Up = 'LOOP') Then
     Begin
@@ -32058,7 +32066,7 @@ Begin
   { OS/2-0 : les programmes et les DLL s'executent en anneau 0 ; IN et OUT
     d'un bloc asm accedent directement aux ports (VIOCALLS.DLL : CRTC,
     palette, polices du VGA) }
-  If ((Up = 'IN') Or (Up = 'OUT')) And (Opts.DestTarget = DEST_OS2) Then
+  If ((Up = 'IN') Or (Up = 'OUT')) And ((Opts.DestTarget = DEST_OS2) Or RealIoDir) Then
   Begin
     EmitInstr(Up + ' ' + StrUpperCase(Op1) + ',' + StrUpperCase(Op2));
     Exit;
@@ -32318,6 +32326,7 @@ Var
   AsmLine : TString;
   Up      : TString;
   T       : TString;
+  AsmLn   : LongInt;
 Begin
   { OS/2 : une instruction par ligne (noyau : asm natif ; programmes et
     DLL -COS2 : asm 8086 traduit en 80386 comme TPCW32) }
@@ -32357,12 +32366,18 @@ Begin
     End;
 
     { Construire une ligne ASM a partir des tokens }
-    { Une instruction ASM va jusqu au prochain ; ou END }
+    { Une instruction ASM va jusqu au prochain ;, au END ou a la fin de
+      la ligne (comme Turbo Pascal : sans cela, les instructions ecrites
+      une par ligne, sans ;, etaient collees en une seule ligne que
+      l assembleur rejetait sans rien dire) }
     AsmLine := '';
+    AsmLn := TokenPool^[EP]^.Line;
     While Not EPAtEnd Do
     Begin
       { Arreter au ; ou END }
       If (TokenPool^[EP]^.Kind = TK_PUNCT) And (TokIsP(EP, ';')) Then
+        Break;
+      If (TokenPool^[EP]^.Line <> AsmLn) And (Length(AsmLine) > 0) Then
         Break;
       If (TokenPool^[EP]^.Kind = TK_KEYWORD) And
          (StrUpperCase(TokenPool^[EP]^.Val) = 'END') Then
@@ -48712,6 +48727,10 @@ Var
   ExpOrder: ^TProcLongArr;
   ExpNameOfs: ^TProcLongArr;
   EatOfs, NptOfs, OrdOfs, ExpDllOfs, TmpI, ThunkOfs: LongInt;
+  { DLL Win32 relogeable : table .reloc (IMAGE_REL_BASED_HIGHLOW) }
+  RelOn: Boolean;
+  RelN, RelSize, RelRVA, RelRawSize, NPages, PgI: LongInt;
+  RelList, RelSort, PgCnt, PgPos: ^TProcLongArr;
 
   Function AlignUp(V, A: LongInt): LongInt;
   Begin AlignUp := ((V + A - 1) Div A) * A; End;
@@ -48918,6 +48937,62 @@ Begin
   { ========== Resoudre les fixups maintenant qu on connait le layout ========== }
   BcResolveFixups(DataVA);
 
+  { ========== Bibliotheque Win32 : relocalisations ========== }
+  { Le chargeur place une DLL ou il peut (Pasdows : dans son tas) : chaque
+    adresse absolue du code (donnees, IAT) et des donnees initialisees
+    (pointeurs des constantes typees) est relogee. Blocs par page de
+    4 Ko, entrees de type 3 (HIGHLOW), comme les editeurs de liens. }
+  RelOn := IsLibrary And Not Krnl;
+  RelN := 0; RelSize := 0; RelRVA := 0; RelRawSize := 0; NPages := 0;
+  RelList := Nil; RelSort := Nil; PgCnt := Nil; PgPos := Nil;
+  If RelOn Then
+  Begin
+    GrowMem(Pointer(RelList), 0, BcFixupCnt + BcDFixCnt + 1, 4);
+    For I := 0 To BcFixupCnt - 1 Do
+      If ((BcFixups^[I].Kind = BC_FIX_ABS32_DATA) Or (BcFixups^[I].Kind = BC_FIX_ABS32_IMP)) And
+         (BcFixups^[I].CodeOfs >= 0) And (BcFixups^[I].CodeOfs + 3 < BcCodeLen) Then
+      Begin
+        RelList^[RelN] := PE_TEXT_RVA + BcFixups^[I].CodeOfs;
+        Inc(RelN);
+      End;
+    For I := 0 To BcDFixCnt - 1 Do
+    Begin
+      FxOfs := BcDFixOfs^[I];
+      If (FxOfs >= 0) And (FxOfs + 3 < BcDataLen) Then
+        If (BcData^[FxOfs] Or BcData^[FxOfs + 1] Or BcData^[FxOfs + 2] Or BcData^[FxOfs + 3]) <> 0 Then
+        Begin
+          RelList^[RelN] := DataRVA + FxOfs;
+          Inc(RelN);
+        End;
+    End;
+    NPages := ImageSize Div 4096 + 1;
+    GrowMem(Pointer(PgCnt), 0, NPages + 1, 4);
+    GrowMem(Pointer(PgPos), 0, NPages + 1, 4);
+    GrowMem(Pointer(RelSort), 0, RelN + 1, 4);
+    For I := 0 To RelN - 1 Do Inc(PgCnt^[RelList^[I] Shr 12]);
+    { tri par page (comptage) }
+    J := 0;
+    For PgI := 0 To NPages - 1 Do
+    Begin
+      PgPos^[PgI] := J;
+      J := J + PgCnt^[PgI];
+      If PgCnt^[PgI] > 0 Then RelSize := RelSize + 8 + ((PgCnt^[PgI] + 1) Div 2) * 4;
+    End;
+    For I := 0 To RelN - 1 Do
+    Begin
+      PgI := RelList^[I] Shr 12;
+      RelSort^[PgPos^[PgI]] := RelList^[I];
+      Inc(PgPos^[PgI]);
+    End;
+    If RelSize = 0 Then RelOn := False
+    Else
+    Begin
+      RelRVA := ImageSize;
+      RelRawSize := AlignUp(RelSize, PE_FILE_ALIGN_);
+      ImageSize := RelRVA + AlignUp(RelSize, PE_SECT_ALIGN_);
+    End;
+  End;
+
   { -asm : carte des sous-programmes (adresse -> nom) pour le debogage }
   If Opts.AsmOutput Then
   Begin
@@ -49027,12 +49102,14 @@ Begin
 
   { ===== COFF File Header (20 octets) ===== }
   PEWrW($014C);         { Machine = i386 }
-  If HasExp Then PEWrW(4) Else PEWrW(3);   { NumberOfSections }
+  If RelOn Then PEWrW(5)                   { NumberOfSections (.reloc) }
+  Else If HasExp Then PEWrW(4) Else PEWrW(3);   { NumberOfSections }
   PEWrD(0);             { TimeDateStamp }
   PEWrD(0);             { PointerToSymbolTable }
   PEWrD(0);             { NumberOfSymbols }
   PEWrW(224);           { SizeOfOptionalHeader }
-  If IsLibrary Then PEWrW($2103)   { DLL|EXEC|32BIT|NO_RELOCS }
+  If RelOn Then PEWrW($2102)       { DLL|EXEC|32BIT (relogeable) }
+  Else If IsLibrary Then PEWrW($2103)   { DLL|EXEC|32BIT|NO_RELOCS }
   Else PEWrW($0103);    { Characteristics: EXEC|32BIT|NO_RELOCS }
 
   { ===== Optional Header PE32 (224 octets) ===== }
@@ -49087,7 +49164,8 @@ Begin
   PEWrD(0); PEWrD(0);   { [2] Resource }
   PEWrD(0); PEWrD(0);   { [3] Exception }
   PEWrD(0); PEWrD(0);   { [4] Security }
-  PEWrD(0); PEWrD(0);   { [5] Base Reloc }
+  If RelOn Then Begin PEWrD(RelRVA); PEWrD(RelSize); End
+  Else Begin PEWrD(0); PEWrD(0); End;   { [5] Base Reloc }
   PEWrD(0); PEWrD(0);   { [6] Debug }
   PEWrD(0); PEWrD(0);   { [7] Architecture }
   PEWrD(0); PEWrD(0);   { [8] Global Ptr }
@@ -49151,6 +49229,19 @@ Begin
     PEWrD(0); PEWrD(0);
     PEWrW(0); PEWrW(0);
     PEWrD(LongInt($40000040)); { IDATA | MEM_READ }
+  End;
+
+  { .reloc (bibliotheque Win32) }
+  If RelOn Then
+  Begin
+    PEWrName8('.reloc');
+    PEWrD(RelSize);
+    PEWrD(RelRVA);
+    PEWrD(RelRawSize);
+    PEWrD(HdrSize + TextRawSize + DataRawSize + IdataRawSize + EdataRawSize);
+    PEWrD(0); PEWrD(0);
+    PEWrW(0); PEWrW(0);
+    PEWrD(LongInt($42000040)); { IDATA | DISCARDABLE | MEM_READ }
   End;
 
   { Padding jusqu a FILE_ALIGN }
@@ -49268,6 +49359,23 @@ Begin
     PEWrStr(ExpDll);
     For I := 0 To ExpN - 1 Do PEWrStr(ExpNameOf(ExpOrder^[I]));
     PEPadTo(EdataFileBase + EdataRawSize);
+  End;
+
+  { ===== Section .reloc ===== }
+  If RelOn Then
+  Begin
+    J := 0;
+    For PgI := 0 To NPages - 1 Do
+      If PgCnt^[PgI] > 0 Then
+      Begin
+        PEWrD(PgI * 4096);
+        PEWrD(8 + ((PgCnt^[PgI] + 1) Div 2) * 4);
+        For I := 0 To PgCnt^[PgI] - 1 Do
+          PEWrW($3000 Or (RelSort^[J + I] And $FFF));
+        If Odd(PgCnt^[PgI]) Then PEWrW(0);
+        J := J + PgCnt^[PgI];
+      End;
+    PEPadTo(HdrSize + TextRawSize + DataRawSize + IdataRawSize + EdataRawSize + RelRawSize);
   End;
 
   If Opts.Verbose Then

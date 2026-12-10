@@ -8483,6 +8483,7 @@ Const
   icHex2048  = 80; icBackgam  = 81; icPoker    = 82; icBillard  = 83;
   icCheckers = 84; icYahtzee  = 85; icBattle   = 86; icCorel    = 87;
                                     { jeux : meme ordre que GameExe }
+  icFerme    = 88; icManette  = 89;
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10286,6 +10287,26 @@ Begin
       QR(10, 19, 22, 20, cGray);
       QD(5, 5, 2, cWhite); QD(26, 9, 2, cWhite);
       QD(14, 16, 2, cRed); QD(14, 16, 1, cYellow);
+    End;
+    icFerme :
+    Begin
+      { Histoire de petite ferme : grange rouge (toit, porte en X), herbe
+        et soleil }
+      QR(1, 24, 30, 30, cGreen); QD(26, 5, 3, cYellow);
+      For I := 0 To 8 Do QR(5 + I, 13 - I, 26 - I, 13 - I, cMaroon);
+      QR(6, 14, 25, 27, cRed); QR(12, 19, 19, 27, cWhite);
+      QL(12, 19, 19, 27, cRed); QL(19, 19, 12, 27, cRed);
+      QR(14, 9, 17, 11, cWhite);
+    End;
+    icManette :
+    Begin
+      { Manette de jeu : corps gris, croix noire, boutons de couleur }
+      QD(7, 20, 5, cSilver); QD(24, 20, 5, cSilver);
+      QR(6, 10, 25, 20, cSilver); QB(6, 10, 25, 20, cGray);
+      QR(6, 15, 12, 16, cBlack); QR(8, 13, 9, 18, cBlack);
+      QD(21, 13, 1, cYellow); QD(24, 15, 1, cRed);
+      QD(18, 15, 1, cBlue); QD(21, 17, 1, cLime);
+      QD(14, 21, 2, cGray); QD(18, 21, 2, cGray);
     End;
     icCorel :
     Begin
@@ -14536,6 +14557,7 @@ Const
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
   cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
   cmNorth = 806; cmCorel = 807; cmGameBase = 810;  { + jeu (GameExe) }
+  cmManette = 808;
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -14869,17 +14891,24 @@ Var
 { Jeux (ports Win32 des jeux d'OS2-0) du menu Accessoires > Jeux, dans
   l'ordre des icones icBarbu... }
 Const
-  GameN = 18;
+  GameN = 19;
   GameExe : Array[0..GameN - 1] Of String[12] = ('BARBU.EXE',
     'BATAILLE.EXE', 'BREAKOUT.EXE', 'MISSILE.EXE', 'INVADERS.EXE',
     'L25.EXE', 'PINBALL.EXE', 'MAHJONGG.EXE', 'SUDOKU.EXE', 'OTHELLO.EXE',
     'TILEMAN.EXE', 'HEX2048.EXE', 'BACKGAM.EXE', 'POKER.EXE',
-    'BILLARD.EXE', 'CHECKERS.EXE', 'YATHZEE.EXE', 'BATTLE.EXE');
+    'BILLARD.EXE', 'CHECKERS.EXE', 'YATHZEE.EXE', 'BATTLE.EXE',
+    'FERME.EXE');
   { menu Jeux par ordre alphabetique : numero dans GameExe, ou -1
     Echecs, -2 FreeCell, -3 Solitaire }
   GameMenuN = GameN + 3;
   GameMenu : Array[0..GameMenuN - 1] Of LongInt = (12, 0, 1, 17, 14, 2,
-    15, 3, -1, -2, 11, 4, 5, 6, 7, 9, 13, -3, 8, 10, 16);
+    15, 3, -1, -2, 11, 18, 4, 5, 6, 7, 9, 13, -3, 8, 10, 16);
+
+{ icone d'un jeu (Ferme, ajoutee apres CorailDRAW, a la sienne) }
+Function GameIc(K : LongInt) : LongInt;
+Begin
+  If K = 18 Then GameIc := icFerme Else GameIc := icBarbu + K;
+End;
 
 Function GameTitle(K : LongInt) : String;
 Begin
@@ -14894,6 +14923,10 @@ Begin
                        'Weltrauminvasion', 'Invasione spaziale',
                        'Invasi'#162'n espacial');
     5 : GameTitle := 'L25';
+    18 : GameTitle := L('Histoire de petite ferme', 'Little Farm Story',
+                        'Kleine Bauernhofgeschichte',
+                        'Storia di una piccola fattoria',
+                        'Historia de una granjita');
     6 : GameTitle := L('Machine '#133' boule', 'Pinball', 'Flipper',
                        'Flipper', 'Pinball');
     7 : GameTitle := 'Mahjong';
@@ -15016,7 +15049,7 @@ Begin
     (Nm = 'PASDBG.EXE') Or (Nm = 'WPC.EXE') Or (Nm = 'GITCLI.EXE') Or
     (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE') Or
     (Nm = 'WORDIUM.EXE') Or (Nm = 'EXCELSIO.EXE') Or (Nm = 'NC.EXE') Or
-    (Nm = 'CORELDRW.EXE');
+    (Nm = 'CORELDRW.EXE') Or (Nm = 'MANETTE.EXE');
   For K := 0 To KnownN - 1 Do
     If Nm = KnownExe[K] Then MenuApp := True;
   For K := 0 To GameN - 1 Do
@@ -15628,7 +15661,7 @@ Begin
     mnGames : MenuCount := GameMenuN;
     mnMedia : MenuCount := 3 + KnownCount('M');
     mnInet : MenuCount := 5 + KnownCount('I');
-    mnSettings : MenuCount := 10;
+    mnSettings : MenuCount := 11;
     mnMonths : MenuCount := 12;
     mnVolCtx : MenuCount := 2;
     mnTaskCtx : MenuCount := 2;
@@ -15914,7 +15947,7 @@ Begin
         End
         Else
         Begin
-          T := GameTitle(K); Cmd := cmGameBase + K; Icon := icBarbu + K;
+          T := GameTitle(K); Cmd := cmGameBase + K; Icon := GameIc(K);
         End;
       End;
     mnMedia :
@@ -16080,14 +16113,22 @@ Begin
                'Agregar o quitar programas...');
         Cmd := cmAddRemove; Icon := icSettings;
       End
-      Else If I = 6 Then
+      Else If I = 5 Then
+      Begin
+        { manettes USB (port de MANETTE.PAS d'OS2-0, GAMEPAD.DLL) }
+        T := L('Manette de jeu...', 'Game Controller...',
+               'Gamecontroller...', 'Controller di gioco...',
+               'Mando de juego...');
+        Cmd := cmManette; Icon := icManette;
+      End
+      Else If I = 7 Then
       Begin
         T := L('Mode sans '#130'chec (16 couleurs)', 'Safe mode (16 colors)',
                'Abgesicherter Modus', 'Modalit'#133' provvisoria',
                'Modo a prueba de fallos');
         Cmd := cmSafeMode; Icon := icDisplay;
       End
-      Else If I = 7 Then
+      Else If I = 8 Then
       Begin
         T := L('Mode MS-DOS', 'MS-DOS mode', 'MS-DOS-Modus',
                'Modalit'#133' MS-DOS', 'Modo MS-DOS');
@@ -17424,7 +17465,7 @@ Begin
   For K := 0 To GameN - 1 Do
     If Nm = GameExe[K] Then
     Begin
-      ExeIcon := icBarbu + K;
+      ExeIcon := GameIc(K);
       Exit;
     End;
   If Nm = 'FREECELL.EXE' Then ExeIcon := icCards
@@ -17448,6 +17489,7 @@ Begin
   Else If Nm = 'EXCELSIO.EXE' Then ExeIcon := icSheet
   Else If Nm = 'NC.EXE' Then ExeIcon := icNc
   Else If Nm = 'CORELDRW.EXE' Then ExeIcon := icCorel
+  Else If Nm = 'MANETTE.EXE' Then ExeIcon := icManette
   Else If Nm = 'APPWIZ.EXE' Then ExeIcon := icAppWiz
   Else If Nm = 'MP3PLAY.EXE' Then ExeIcon := icSound
   Else If Nm = 'CDPLAYER.EXE' Then ExeIcon := icCdPlayer
@@ -23662,6 +23704,7 @@ Begin
     cmExcel : RunSys('EXCELSIO.EXE', '', 'Excelsior');
     cmNorth : RunSys('NC.EXE', '', 'North Commander');
     cmCorel : RunSys('CORELDRW.EXE', '', 'CorailDRAW');
+    cmManette : RunSys('MANETTE.EXE', '', 'Manette de jeu');
     cmNetDisc :
       If CtxNetDrv <> #0 Then
       Begin
@@ -28986,9 +29029,15 @@ End;
 
 { un octet de plus : les programmes de WPC ecrivent un zero apres une
   chaine (GetMem(P, Length(S) + 1) ; P^ := S) }
+{ tas 2 : bloc du systeme (proprietaire 0), garde a la fin du programme,
+  comme le tas 2 d'OS2-Zero (memoire des echanges de GAMEPAD.DLL) }
 Function HeapAlloc(Heap, Flags, Size : LongInt) : LongInt;
+Var Own : LongInt;
 Begin
+  Own := HeapOwner;
+  If Heap = 2 Then HeapOwner := 0;
   HeapAlloc := KAlloc(Size + 1);
+  HeapOwner := Own;
 End;
 
 Function HeapFree(Heap, Flags, A : LongInt) : LongInt;
@@ -42919,7 +42968,7 @@ Begin
   If Pos('.', Name) = 0 Then Name := Name + '.DLL';
   For I := 0 To MaxMod - 1 Do
     If Mods^[I].Used And (Mods^[I].Name = Name) And
-       (Mods^[I].PrcId = CurProc) Then
+       ((Mods^[I].PrcId = CurProc) Or (Mods^[I].PrcId = -1)) Then
     Begin
       FindModule := I;
       Exit;
@@ -43240,16 +43289,16 @@ Begin
          ' fois)');
 End;
 
-Function LoadPE(Path : String; IsDll : Boolean) : LongInt;
+Function LoadPEx(Path : String; IsDll : Boolean) : LongInt;
 Var F, FSize, Pe, NSect, OptSz, Base, ImgSize, HdrSize, Load, I, S, VSize,
     VAddr, RawSize, RawPtr, Delta, Dir, DSize, P, PEnd, Cnt, K, T, Ent,
     Imp, NameRva, Thunk, IAT, V, M : LongInt; Dll, Nm : String;
 Begin
-  LoadPE := -1;
+  LoadPEx := -1;
   M := FindModule(Path);
   If M >= 0 Then
   Begin
-    LoadPE := M;
+    LoadPEx := M;
     Exit;
   End;
   Path := FindModuleFile(Path);
@@ -43406,6 +43455,22 @@ Begin
       call eax
     end;
   End;
+  LoadPEx := M;
+End;
+
+{ pilote partage par tous les programmes (GAMEPAD.DLL : controleurs USB) :
+  charge une seule fois, comme bloc du systeme, module du processus -1 }
+Function LoadPE(Path : String; IsDll : Boolean) : LongInt;
+Var Own, M : LongInt;
+Begin
+  If IsDll And (Pos('GAMEPAD', UpStr(BaseName(Path))) = 1) Then
+  Begin
+    Own := HeapOwner; HeapOwner := 0;
+    M := LoadPEx(Path, True);
+    If M >= 0 Then Mods^[M].PrcId := -1;
+    HeapOwner := Own;
+  End
+  Else M := LoadPEx(Path, IsDll);
   LoadPE := M;
 End;
 
@@ -75695,6 +75760,7 @@ Begin
   Else If S = 'SYSDM' Then CplCmd := cmSysProps
   Else If S = 'APPWIZ' Then CplCmd := cmAddRemove
   Else If S = 'MMSYS' Then CplCmd := cmAudioProps
+  Else If S = 'JOY' Then CplCmd := cmManette
   Else If (S = 'NETCPL') Or (S = 'NCPA') Or (S = 'INETCPL') Then
     CplCmd := cmNetwork
   Else If (S = 'MAIN') Or (S = 'INTL') Or (S = 'MOUSE') Or
@@ -75735,6 +75801,7 @@ Begin
   End
   Else If (S = 'NETCPL.CPL') Or (S = 'NCPA.CPL') Then CplIcon := icNet
   Else If S = 'INTL.CPL' Then CplIcon := icRegional
+  Else If S = 'JOY.CPL' Then CplIcon := icManette
   Else If S = 'MAIN.CPL' Then
     Case I Of
       1 : CplIcon := icKeyboard;

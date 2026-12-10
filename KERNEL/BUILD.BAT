@@ -6,6 +6,7 @@ REM   WPC -CVMM32 VMM32.PAS VMM32.VXD  noyau 32 bits et API Win32
 REM   WPC -CW32 ..\SYSTEM\*.PAS        programmes systeme (COMMAND.EXE)
 REM   WPC -CW32 ..\EXAMPLES\*.PAS      exemples de programmes Windows 95
 REM   WPC -CW32 ..\APPS\*.PAS          applications (PAINT.EXE, PASDEV.EXE...)
+REM   WPC -CW32 ..\DLL\*.PAS           bibliotheques (GAMEPAD.DLL)
 REM   WPC -CW32 ..\TOOLS\WPC.PAS       WPC.EXE pour Pasdows
 REM   WPC -CW32 ..\DOS\*.PAS           commandes MS-DOS (D:\COMMAND)
 REM   WPC -CW95IO ..\SETUP\INSTALL.PAS  programme d'installation (INSTALL.ISO)
@@ -36,6 +37,8 @@ FOR %%F IN (..\EXAMPLES\*.PAS) DO COPY ..\BUILD\CD\%%~nF.EXE ..\IMAGE\CDROM > NU
 ECHO == Applications (WPC -CW32)
 FOR %%F IN (..\APPS\*.PAS) DO ..\BUILD\WPC -CW32 %%F ..\BUILD\CD\%%~nF.EXE
 FOR %%F IN (..\APPS\*.PAS) DO COPY ..\BUILD\CD\%%~nF.EXE ..\IMAGE\CDROM > NUL
+FOR %%F IN (..\DLL\*.PAS) DO ..\BUILD\WPC -CW32 %%F ..\BUILD\CD\%%~nF.DLL
+FOR %%F IN (..\DLL\*.PAS) DO COPY ..\BUILD\CD\%%~nF.DLL ..\IMAGE\CDROM > NUL
 REM WPC.EXE : le compilateur compile par lui-meme (Pascal Developer)
 ..\BUILD\WPC -CW32 ..\TOOLS\WPC.PAS ..\BUILD\CD\WPC.EXE
 COPY ..\BUILD\CD\WPC.EXE ..\IMAGE\CDROM > NUL
