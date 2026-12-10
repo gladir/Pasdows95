@@ -10,7 +10,8 @@
 #     l'interpreteur de commandes) et les exemples Win32 (EXAMPLES/*.PAS),
 #     avec WPC -CW32, puis les applications (APPS/*.PAS, dont PAINT.EXE,
 #     le Paint de CloneDRAW, PASDEV.EXE, PASDBG.EXE et WEBDEV.EXE du
-#     Developer Kit),
+#     Developer Kit), les bibliotheques (DLL/*.PAS, dont GAMEPAD.DLL, la
+#     pile USB des manettes venue d'OS2-0),
 #     et WPC.EXE (WPC -CW32 TOOLS/WPC.PAS : le compilateur pour Pasdows),
 #     puis les commandes MS-DOS (DOS/*.PAS, venues de MSDOS-0 et de
 #     GWBASIC-0) dans IMAGE/CDROM/COMMAND ;
@@ -73,6 +74,13 @@ for P in "$ROOT"/APPS/*.PAS; do
   N=$(basename "$P" .PAS)
   "$W/wpc" -CW32 "$P" "$W/cd/$N.EXE"
   cp "$W/cd/$N.EXE" "$ROOT/IMAGE/CDROM/$N.EXE"
+done
+
+echo "== Bibliotheques (DLL, WPC -CW32)"
+for P in "$ROOT"/DLL/*.PAS; do
+  N=$(basename "$P" .PAS)
+  "$W/wpc" -CW32 "$P" "$W/cd/$N.DLL"
+  cp "$W/cd/$N.DLL" "$ROOT/IMAGE/CDROM/$N.DLL"
 done
 
 echo "== WPC.EXE : le compilateur compile par lui-meme (WPC -CW32)"

@@ -19,7 +19,8 @@ Program CONTROL;
   Control_RunDLL (SHELL32) ouvre les boites du systeme (Affichage
   desk.cpl, Date/Heure timedate.cpl, Systeme sysdm.cpl, Ajout/
   Suppression de programmes appwiz.cpl, Multimedia mmsys.cpl, Reseau
-  netcpl.cpl). Souris et Clavier (main.cpl) et Parametres regionaux
+  netcpl.cpl, Manettes de jeu joy.cpl : MANETTE.EXE, port de
+  l'application des manettes USB d'OS2-0). Souris et Clavier (main.cpl) et Parametres regionaux
   (intl.cpl) sont des boites de ce programme : SystemParametersInfo,
   SwapMouseButton et le registre (HKCU\Control Panel), comme Windows.
   CONTROL MAIN.CPL, CONTROL MAIN.CPL,@1, CONTROL INTL.CPL, CONTROL
@@ -27,7 +28,7 @@ Program CONTROL;
   CONTROL KEYBOARD, CONTROL FONTS aussi. }
 
 Const
-  NApp = 11;
+  NApp = 12;
   CellW = 104; CellH = 88; StH = 20;
   CM_OPEN = 101; CM_QUIT = 102; CM_REFRESH = 301; CM_ABOUT = 501;
   ID_OK = 1; ID_CANCEL = 2; ID_APPLY = 3;
@@ -501,12 +502,13 @@ Begin
   SetApp(2, 'Clavier', 'MAIN.CPL', 1, 'Change le d'#233'lai et la vitesse de r'#233'p'#233'tition des touches.');
   SetApp(3, 'Contr'#244'le du volume', 'MMSYS.CPL', 1, 'R'#232'gle le volume des sons et de la musique.');
   SetApp(4, 'Date/Heure', 'TIMEDATE.CPL', 0, 'Change la date, l''heure et le fuseau horaire.');
-  SetApp(5, 'Multim'#233'dia', 'MMSYS.CPL', 0, 'Propri'#233't'#233's des p'#233'riph'#233'riques audio.');
-  SetApp(6, 'Param'#232'tres r'#233'gionaux', 'INTL.CPL', 0, 'Change la langue de Pasdows.');
-  SetApp(7, 'Polices', 'MAIN.CPL', 2, 'Ouvre le dossier des polices.');
-  SetApp(8, 'R'#233'seau', 'NETCPL.CPL', 0, 'Configuration TCP/IP et lecteurs r'#233'seau.');
-  SetApp(9, 'Souris', 'MAIN.CPL', 0, 'Change les boutons, le double-clic et la vitesse du pointeur.');
-  SetApp(10, 'Syst'#232'me', 'SYSDM.CPL', 0, 'Informations sur le syst'#232'me et Gestionnaire de p'#233'riph'#233'riques.');
+  SetApp(5, 'Manettes de jeu', 'JOY.CPL', 0, 'Essaie les manettes USB et montre leurs informations.');
+  SetApp(6, 'Multim'#233'dia', 'MMSYS.CPL', 0, 'Propri'#233't'#233's des p'#233'riph'#233'riques audio.');
+  SetApp(7, 'Param'#232'tres r'#233'gionaux', 'INTL.CPL', 0, 'Change la langue de Pasdows.');
+  SetApp(8, 'Polices', 'MAIN.CPL', 2, 'Ouvre le dossier des polices.');
+  SetApp(9, 'R'#233'seau', 'NETCPL.CPL', 0, 'Configuration TCP/IP et lecteurs r'#233'seau.');
+  SetApp(10, 'Souris', 'MAIN.CPL', 0, 'Change les boutons, le double-clic et la vitesse du pointeur.');
+  SetApp(11, 'Syst'#232'me', 'SYSDM.CPL', 0, 'Informations sur le syst'#232'me et Gestionnaire de p'#233'riph'#233'riques.');
 End;
 
 { ==================================================================== }
