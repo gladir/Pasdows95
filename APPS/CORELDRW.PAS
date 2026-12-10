@@ -10966,6 +10966,102 @@ Function XwCreateSolidBrush(C : LongInt) : LongInt; stdcall;
   external 'gdi32.dll' name 'CreateSolidBrush';
 Function XwCreateFontA(H, W, Esc, Ori, Wt, It, Un, St, Cs, Op, Cp, Q, Pf, Face : LongInt) : LongInt; stdcall;
   external 'gdi32.dll' name 'CreateFontA';
+
+{ FxFont : police de 8 x 16 lisible partout. Sous Pasdows, la police
+  demandee (Terminal 8 x 16) est rendue telle quelle. Windows n'a pas de
+  Terminal 8 x 16 (seulement 8 x 12, 12 x 16, 10 x 18, ...) : on y prend
+  Terminal 8 x 12 (jeu OEM) ou Fixedsys 8 x 15 (jeu ANSI), sinon Lucida
+  Console ou Courier New sans lissage, dont la taille reelle est verifiee
+  avec GetTextMetrics. FxDy = decalage pour centrer dans la cellule. }
+Function FxCreateFontA(H, W, Esc, Ori, Wt, It, Un, St, Cs, Op, Cp, Q, Pf, Face : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'CreateFontA';
+Function FxGetDC(Wnd : LongInt) : LongInt; stdcall; external 'user32.dll' name 'GetDC';
+Function FxReleaseDC(Wnd, Dc : LongInt) : LongInt; stdcall; external 'user32.dll' name 'ReleaseDC';
+Function FxSelectObject(Dc, Obj : LongInt) : LongInt; stdcall; external 'gdi32.dll' name 'SelectObject';
+Function FxDeleteObject(Obj : LongInt) : LongInt; stdcall; external 'gdi32.dll' name 'DeleteObject';
+Function FxGetTextMetricsA(Dc, P : LongInt) : LongInt; stdcall; external 'gdi32.dll' name 'GetTextMetricsA';
+Function FxRegOpenKeyExA(K, P, O, S, R : LongInt) : LongInt; stdcall; external 'advapi32.dll' name 'RegOpenKeyExA';
+Function FxRegQueryValueExA(K, N, R, T, D, L : LongInt) : LongInt; stdcall;
+  external 'advapi32.dll' name 'RegQueryValueExA';
+Function FxRegCloseKey(K : LongInt) : LongInt; stdcall; external 'advapi32.dll' name 'RegCloseKey';
+
+Function FxGetBkMode(Dc : LongInt) : LongInt; stdcall; external 'gdi32.dll' name 'GetBkMode';
+Function FxExtTextOutA(Dc, X, Y, O, R, S, N, Dx : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'ExtTextOutA';
+
+Var
+  FxWin, FxDy, FxAsc, FxRes : LongInt;
+  FxZ : Array[0..63] Of Byte;
+
+Function FxPutZ(S : String) : LongInt;
+Var I : LongInt;
+Begin
+  For I := 1 To Length(S) Do FxZ[I - 1] := Ord(S[I]);
+  FxZ[Length(S)] := 0;
+  FxPutZ := LongInt(@FxZ);
+End;
+
+{ FxWin : 1 = Pasdows, 2 = Windows (ProductName de la base de registres) }
+Procedure FxDetect;
+Var K, T, N, I : LongInt; B : Array[0..63] Of Byte; S : String;
+Begin
+  FxWin := 2;
+  K := 0;
+  If FxRegOpenKeyExA(LongInt($80000002), FxPutZ('Software\Microsoft\Windows\CurrentVersion'),
+                     0, $20019, LongInt(@K)) <> 0 Then Exit;
+  N := 63; T := 0; B[0] := 0;
+  If FxRegQueryValueExA(K, FxPutZ('ProductName'), 0, LongInt(@T), LongInt(@B), LongInt(@N)) = 0 Then
+  Begin
+    B[63] := 0; S := ''; I := 0;
+    While (I < 7) And (B[I] <> 0) Do Begin S := S + UpCase(Chr(B[I])); Inc(I); End;
+    If S = 'PASDOWS' Then FxWin := 1;
+  End;
+  FxRes := FxRegCloseKey(K);
+End;
+
+{ cree la police et la garde si sa cellule tient dans 8 x 16 }
+Function FxTry(H, W, Cs, Q : LongInt; Face : String) : LongInt;
+Var Dc, Old, F : LongInt; Tm : Array[0..15] Of LongInt;
+Begin
+  FxTry := 0;
+  F := FxCreateFontA(H, W, 0, 0, 400, 0, 0, 0, Cs, 0, 0, Q, 1, FxPutZ(Face));
+  If F = 0 Then Exit;
+  Dc := FxGetDC(0);
+  Old := FxSelectObject(Dc, F);
+  FillChar(Tm, SizeOf(Tm), 0);
+  FxRes := FxGetTextMetricsA(Dc, LongInt(@Tm));
+  FxRes := FxSelectObject(Dc, Old);
+  FxRes := FxReleaseDC(0, Dc);
+  { Tm[0] hauteur, Tm[1] au-dessus de la base, Tm[5] et Tm[6] largeurs }
+  If (Tm[0] >= 8) And (Tm[0] <= 16) And (Tm[5] = 8) And (Tm[6] <= 9) Then
+  Begin
+    FxDy := (16 - Tm[0]) Div 2;
+    FxAsc := Tm[1];
+    FxTry := F;
+  End
+  Else FxRes := FxDeleteObject(F);
+End;
+
+Function FxFont(H, W, Esc, Ori, Wt, It, Un, St, Cs, Op, Cp, Q, Pf, Face : LongInt) : LongInt;
+Var F, C : LongInt;
+Begin
+  FxDy := 0; FxAsc := 12;
+  If (FxWin <> 1) And (FxWin <> 2) Then FxDetect;
+  If FxWin = 2 Then
+  Begin
+    If Cs = 255 Then C := 255 Else C := 0;
+    If C = 255 Then F := FxTry(12, 8, 255, 0, 'Terminal')
+    Else F := FxTry(15, 8, 0, 0, 'Fixedsys');
+    If F = 0 Then F := FxTry(16, 8, C, 3, 'Lucida Console');
+    If F = 0 Then F := FxTry(14, 8, C, 3, 'Lucida Console');
+    If F = 0 Then F := FxTry(16, 8, C, 3, 'Courier New');
+    If F <> 0 Then Begin FxFont := F; Exit; End;
+  End;
+  FxDy := 0; FxAsc := 12;
+  FxFont := FxCreateFontA(H, W, Esc, Ori, Wt, It, Un, St, Cs, Op, Cp, Q, Pf, Face);
+End;
+
+
 Function XwSelectObject(Dc, Obj : LongInt) : LongInt; stdcall;
   external 'gdi32.dll' name 'SelectObject';
 Function XwTextOutA(Dc, X, Y, P, N : LongInt) : LongInt; stdcall;
@@ -11584,7 +11680,7 @@ Function WinInitialize(Fl : LongInt) : LongInt;
 Begin
   PmwInst := XwGetModuleHandleA(0);
   PmwDetect;
-  PmwFontH := XwCreateFontA(16, 8, 0, 0, 400, 0, 0, 0, 255, 0, 0, 0, 1, PmwPutZ(LongInt(@PmwZ), 'Terminal'));
+  PmwFontH := FxFont(16, 8, 0, 0, 400, 0, 0, 0, 255, 0, 0, 0, 1, PmwPutZ(LongInt(@PmwZ), 'Terminal'));
   WinInitialize := 1;
 End;
 
@@ -11865,7 +11961,7 @@ End;
   PM d'OS2-0 ; DT_CENTER 100h, DT_RIGHT 200h, DT_VCENTER 400h, DT_BOTTOM
   800h ; texte en page 437 }
 Function WinDrawText(Hps, Cch, P, PR, Fg, Bg, Fl : LongInt) : LongInt;
-Var X1, Y1, X2, Y2, N, W, X, Y, Hh : LongInt; S : String;
+Var X1, Y1, X2, Y2, N, W, X, Y, Hh : LongInt; S : String; R : Array[0..3] Of LongInt;
 Begin
   WinDrawText := 0;
   If PR = 0 Then Exit;
@@ -11885,7 +11981,12 @@ Begin
   PmwDummy := XwSetTextColor(Hps, PmwRgb(Fg));
   PmwDummy := XwSetBkColor(Hps, PmwRgb(Bg));
   PmwDummy := PmwPutZ(LongInt(@PmwZ2), S);
-  PmwDummy := XwTextOutA(Hps, X, Hh - Y - 16, LongInt(@PmwZ2), N);
+  If (FxDy <> 0) And (FxGetBkMode(Hps) = 2) Then
+  Begin
+    R[0] := X; R[1] := Hh - Y - 16; R[2] := X + W; R[3] := Hh - Y;
+    PmwDummy := FxExtTextOutA(Hps, X, Hh - Y - 16 + FxDy, 2, LongInt(@R), LongInt(@PmwZ2), N, 0);
+  End
+  Else PmwDummy := XwTextOutA(Hps, X, Hh - Y - 16 + FxDy, LongInt(@PmwZ2), N);
   WinDrawText := N;
 End;
 
