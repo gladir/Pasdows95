@@ -222,6 +222,9 @@ Var
   PmwBmi : Array[0..40 + 1024 - 1] Of Byte;
   PmwFont : Array[0..4095] Of Byte;
   PmwFontOk : Boolean;
+  { police : decalage vertical dans la cellule de 8 x 16 et hauteur au-dessus
+    de la ligne de base (Pasdows : 8 x 16, 0 et 12) }
+  PmwFontDy, PmwFontAsc : LongInt;
   PmwPenC, PmwPenH, PmwBrC, PmwBrH : Array[0..15] Of LongInt;
   PmwPenN, PmwBrN : LongInt;
   PmwOA : Array[0..255] Of Byte;
@@ -382,6 +385,14 @@ Function XwLineTo(Dc, X, Y : LongInt) : LongInt; stdcall;
   external 'gdi32.dll' name 'LineTo';
 Function XwSetPixel(Dc, X, Y, C : LongInt) : LongInt; stdcall;
   external 'gdi32.dll' name 'SetPixel';
+Function XwGetTextMetricsA(Dc, P : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'GetTextMetricsA';
+Function XwGetBkMode(Dc : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'GetBkMode';
+Function XwExtTextOutA(Dc, X, Y, Opt, PR, P, N, PDx : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'ExtTextOutA';
+Function XwPatBlt(Dc, X, Y, W, H, Rop : LongInt) : LongInt; stdcall;
+  external 'gdi32.dll' name 'PatBlt';
 Function XwGetPixel(Dc, X, Y : LongInt) : LongInt; stdcall;
   external 'gdi32.dll' name 'GetPixel';
 Function XwPlaySoundA(S, M, F : LongInt) : LongInt; stdcall;
@@ -787,11 +798,56 @@ Begin
 End;
 
 { --- PMWIN --- }
+{ Police des textes (WinDrawText, GpiCharStringAt, VioGetFont). Pasdows 95
+  donne la police 8 x 16 de l'ecran sous le nom Terminal. Windows (95 a 11)
+  n'a pas de Terminal 8 x 16 (tailles 8 x 8, 8 x 12, 10 x 18, 12 x 16...) :
+  il en prenait une autre, plus large ou plus haute, et les caracteres
+  sortaient coupes et decales. On y demande donc Terminal 8 x 12 (police
+  OEM des fenetres DOS, page 437/850, toujours presente), centree dans la
+  cellule de 8 x 16 ; sa taille reelle est verifiee (GetTextMetrics) et, a
+  defaut, on prend Lucida Console (TrueType, jeu OEM, sans lissage). }
+Function PmwFontTry(H, W, Q : LongInt; Face : String) : Boolean;
+Var Dc, Old, F : LongInt; Tm : Array[0..15] Of LongInt;
+Begin
+  PmwFontTry := False;
+  F := XwCreateFontA(H, W, 0, 0, 400, 0, 0, 0, 255, 0, 0, Q, 1, PmwPutZ(LongInt(@PmwZ), Face));
+  If F = 0 Then Exit;
+  Dc := XwGetDC(0);
+  Old := XwSelectObject(Dc, F);
+  FillChar(Tm, SizeOf(Tm), 0);
+  PmwDummy := XwGetTextMetricsA(Dc, LongInt(@Tm));
+  PmwDummy := XwSelectObject(Dc, Old);
+  PmwDummy := XwReleaseDC(0, Dc);
+  { Tm[0] hauteur, Tm[1] au-dessus de la base, Tm[5] et Tm[6] largeurs }
+  If (Tm[0] >= 8) And (Tm[0] <= 16) And (Tm[5] = 8) And (Tm[6] <= 9) Then
+  Begin
+    PmwFontH := F;
+    PmwFontDy := (16 - Tm[0]) Div 2;
+    PmwFontAsc := Tm[1];
+    PmwFontTry := True;
+  End
+  Else PmwDummy := XwDeleteObject(F);
+End;
+
+Procedure PmwFontSel;
+Begin
+  PmwFontDy := 0; PmwFontAsc := 12;
+  If PmwOem <> 1 Then
+  Begin
+    If PmwFontTry(12, 8, 0, 'Terminal') Then Exit;
+    If PmwFontTry(16, 8, 3, 'Lucida Console') Then Exit;
+    If PmwFontTry(14, 8, 3, 'Lucida Console') Then Exit;
+    If PmwFontTry(16, 8, 3, 'Courier New') Then Exit;
+  End;
+  PmwFontDy := 0; PmwFontAsc := 12;
+  PmwFontH := XwCreateFontA(16, 8, 0, 0, 400, 0, 0, 0, 255, 0, 0, 0, 1, PmwPutZ(LongInt(@PmwZ), 'Terminal'));
+End;
+
 Function WinInitialize(Fl : LongInt) : LongInt;
 Begin
   PmwInst := XwGetModuleHandleA(0);
   PmwDetect;
-  PmwFontH := XwCreateFontA(16, 8, 0, 0, 400, 0, 0, 0, 255, 0, 0, 0, 1, PmwPutZ(LongInt(@PmwZ), 'Terminal'));
+  PmwFontSel;
   PmwNullBr := XwGetStockObject(5);
   WinInitialize := 1;
 End;
@@ -998,7 +1054,15 @@ Begin
       If (X >= X1) And (X + 8 <= X2) Then
       Begin
         PmwWrB(LongInt(@PmwZ2), Ch);
-        PmwDummy := XwTextOutA(Hps, X, PmwCH - Y - 16, LongInt(@PmwZ2), 1);
+        If (PmwFontDy <> 0) And (XwGetBkMode(Hps) = 2) Then
+        Begin
+          { fond de toute la cellule de 8 x 16, comme la police de PM }
+          R[0] := X; R[1] := PmwCH - Y - 16; R[2] := X + 8; R[3] := PmwCH - Y;
+          PmwDummy := XwExtTextOutA(Hps, X, PmwCH - Y - 16 + PmwFontDy, 2, LongInt(@R),
+                                    LongInt(@PmwZ2), 1, 0);
+        End
+        Else
+          PmwDummy := XwTextOutA(Hps, X, PmwCH - Y - 16 + PmwFontDy, LongInt(@PmwZ2), 1);
         If Mn Then
         Begin
           PmwDummy := XwSelectObject(Hps, PmwPen(Fg));
@@ -1367,7 +1431,7 @@ Begin
   PmwDummy := XwSetTextColor(Hps, PmwRgb(PmwClr));
   PmwDummy := XwSetBkMode(Hps, 1);
   PmwDummy := PmwPutZ(LongInt(@PmwZ2), PmwStr(P, N));
-  PmwDummy := XwTextOutA(Hps, X, PmwCH - 1 - Y - 12, LongInt(@PmwZ2), N);
+  PmwDummy := XwTextOutA(Hps, X, PmwCH - 1 - Y - PmwFontAsc, LongInt(@PmwZ2), N);
   PmwDummy := XwSetBkMode(Hps, 2);
   PmwCurX := X + N * 8; PmwCurY := Y;
   GpiCharStringAt := 1;
@@ -1497,7 +1561,8 @@ Begin
     For C := 0 To 255 Do
     Begin
       PmwWrB(LongInt(@PmwZ2), C);
-      PmwDummy := XwTextOutA(Dc, 0, 0, LongInt(@PmwZ2), 1);
+      PmwDummy := XwPatBlt(Dc, 0, 0, 8, 16, $00000042);
+      PmwDummy := XwTextOutA(Dc, 0, PmwFontDy, LongInt(@PmwZ2), 1);
       For Y := 0 To 15 Do
       Begin
         B := 0;
