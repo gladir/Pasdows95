@@ -2507,7 +2507,9 @@ End;
     parties, meilleur pointage, trophees), gardees dans FERME.STA.
   FERME.SAV (la partie) et FERME.STA vont dans le dossier courant s'il
   est accessible en ecriture, sinon dans %APPDATA%\Ferme (Windows), sinon
-  dans C:\WINDOWS (Pasdows 95 demarre du CD-ROM). }
+  dans C:\WINDOWS (Pasdows 95 demarre du CD-ROM).
+  Le programme entier est compile en I- (IOResult) : ne pas remettre
+  I+ ici, la verification des E/S vaudrait pour tout le reste du jeu. }
 
 Function XwGetCapture : LongInt; stdcall;
   external 'user32.dll' name 'GetCapture';
@@ -2567,7 +2569,6 @@ Begin
   Close(F);
   Erase(F);
   GmxWritable := IOResult = 0;
-  {$I+}
 End;
 
 Procedure PmwFermeDir;
@@ -2609,7 +2610,6 @@ Begin
   WriteLn(F, 'TROPHEE=', GmxWhy);
   Close(F);
   GmxTryWrite := IOResult = 0;
-  {$I+}
 End;
 
 Procedure GmxSave;
@@ -2648,7 +2648,6 @@ Begin
   End;
   Close(F);
   L := IOResult;
-  {$I+}
   GmxFile := P;
   GmxTryRead := True;
 End;

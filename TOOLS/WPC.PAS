@@ -1332,6 +1332,7 @@ Type
     IsAbsolute  : Boolean;     { variable absolute $Seg:$Ofs (TODO 28)  }
     AbsSeg      : LongInt;     { segment absolute (ex: $0040)           }
     AbsOfs      : LongInt;     { offset absolute (ex: $0013)            }
+    IsNested    : Boolean;     { procedure imbriquee (pre-analyse)      }
   End;
 
   { Info sur une unite importee (TODO 26, TODO 29) }
@@ -3856,6 +3857,7 @@ Begin
   SymTab^[I]^.IsAbsolute  := False;
   SymTab^[I]^.AbsSeg      := 0;
   SymTab^[I]^.AbsOfs      := 0;
+  SymTab^[I]^.IsNested    := False;
 End;
 
 { SymRoom : au moins N symboles alloues (fiches stables, valeurs de
@@ -4062,6 +4064,15 @@ Begin
       Exit;
     End
     { Permettre qu un proc/func masque un type pre-declare }
+    { Une procedure imbriquee (pre-analysee au niveau global) ne masque
+      pas une variable, constante ou un type global du meme nom : le
+      nouveau symbole est ajoute et SymFind le trouve en premier (ex. ZOO :
+      Procedure X dans Scalars, Var X globale) ; l appel de la procedure
+      imbriquee passe par ProcTab (W32FindProc) }
+    Else If SymTab^[Dup]^.IsNested And
+            (Kind In [SK_VAR, SK_CONST, SK_TYPE]) Then
+    Begin
+    End
     Else If (SymTab^[Dup]^.Kind = SK_TYPE) And
             (Kind In [SK_PROC, SK_FUNC, SK_VAR]) Then
     Begin
@@ -4105,6 +4116,7 @@ Begin
   SymTab^[SymCount]^.IsAbsolute  := False;
   SymTab^[SymCount]^.AbsSeg      := 0;
   SymTab^[SymCount]^.AbsOfs      := 0;
+  SymTab^[SymCount]^.IsNested    := False;
   SymHashAdd(SymCount);
 
   SymAdd := SymCount;
@@ -10022,8 +10034,14 @@ Var
             Inc(I);
         End;
 
-        { Enregistrer le symbole dans SymTab }
-        If NIsFunc Then
+        { Enregistrer le symbole dans SymTab, sauf si une variable, une
+          constante ou un type global porte deja ce nom (il ne doit pas
+          etre ecrase : l appel passe par ProcTab, W32FindProc) }
+        NSIdx := SymFindInScope(StrUpperCase(NName), 0);
+        If (NSIdx >= 0) And
+           Not (SymTab^[NSIdx]^.Kind In [SK_PROC, SK_FUNC]) Then
+          NSIdx := -1
+        Else If NIsFunc Then
           NSIdx := SymAdd(NName, SK_FUNC, NRetTIdx)
         Else
           NSIdx := SymAdd(NName, SK_PROC, -1);
@@ -10032,6 +10050,7 @@ Var
           SymTab^[NSIdx]^.ParamCount  := NPC;
           SymTab^[NSIdx]^.IsGlobal    := True;
           SymTab^[NSIdx]^.MangledName := ProcTab^[NI]^.MangledName;
+          SymTab^[NSIdx]^.IsNested    := True;
         End;
         ProcTab^[NI]^.SymIdx := NSIdx;
     End;
@@ -12631,6 +12650,24 @@ Begin
     Inc(Guard);
   End;
   SymProcOutOfScope := True;
+End;
+
+{ ProcParentInScope : la procedure englobante P (d une procedure
+  imbriquee) est PI ou un de ses ancetres : la procedure imbriquee est
+  visible depuis PI ; P < 0 : procedure globale, toujours visible }
+Function ProcParentInScope(PI, P : Integer) : Boolean;
+Var Q, Guard : Integer;
+Begin
+  ProcParentInScope := True;
+  If P < 0 Then Exit;
+  Q := PI; Guard := 0;
+  While (Q >= 0) And (Guard < 64) Do
+  Begin
+    If Q = P Then Exit;
+    Q := ProcTab^[Q]^.ParentIdx;
+    Inc(Guard);
+  End;
+  ProcParentInScope := False;
 End;
 
 { Signature d une variable procedurale : index ProcTab, ou -1 }
@@ -31077,11 +31114,14 @@ Begin
       Exit;
     End;
 
-    { Appel de proc (dans ProcTab) }
+    { Appel de proc (dans ProcTab) ; une procedure imbriquee hors de
+      portee (ex. ZOO : X de Scalars) ne capte pas la variable globale
+      du meme nom (X := ... dans le programme principal) }
     LI := 0;
     While LI < ProcCount Do
     Begin
-      If ProcTab^[LI]^.Name = Up Then Break;
+      If (ProcTab^[LI]^.Name = Up) And
+         ProcParentInScope(PI, ProcTab^[LI]^.ParentIdx) Then Break;
       Inc(LI);
     End;
     If (LI < ProcCount) And (Not ProcTab^[LI]^.IsFunction) Then

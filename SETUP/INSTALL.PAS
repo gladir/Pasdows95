@@ -2615,7 +2615,7 @@ Begin
      (N <> 'BILLARD.EXE') And (N <> 'CHECKERS.EXE') And
      (N <> 'YATHZEE.EXE') And (N <> 'BATTLE.EXE') And
      (N <> 'CORELDRW.EXE') And (N <> 'FERME.EXE') And
-     (N <> 'MANETTE.EXE') And Not CompEx Then
+     (N <> 'MANETTE.EXE') And (N <> 'ZOO.EXE') And Not CompEx Then
     Exit;
   WantFile := True;
 End;

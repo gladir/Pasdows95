@@ -8483,7 +8483,7 @@ Const
   icHex2048  = 80; icBackgam  = 81; icPoker    = 82; icBillard  = 83;
   icCheckers = 84; icYahtzee  = 85; icBattle   = 86; icCorel    = 87;
                                     { jeux : meme ordre que GameExe }
-  icFerme    = 88; icManette  = 89;
+  icFerme    = 88; icManette  = 89; icZoo      = 90;
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10297,6 +10297,22 @@ Begin
       QR(6, 14, 25, 27, cRed); QR(12, 19, 19, 27, cWhite);
       QL(12, 19, 19, 27, cRed); QL(19, 19, 12, 27, cRed);
       QR(14, 9, 17, 11, cWhite);
+    End;
+    icZoo :
+    Begin
+      { Mon Zoo : girafe (corps et long cou jaunes, taches brunes) devant
+        une cloture de bois, sur l'herbe }
+      QR(1, 26, 30, 30, cGreen);
+      QR(2, 19, 29, 20, cOlive); QR(3, 16, 4, 26, cOlive);
+      QR(27, 16, 28, 26, cOlive);
+      QR(7, 14, 19, 20, cYellow); QR(15, 4, 18, 14, cYellow);
+      QR(15, 3, 23, 7, cYellow); QR(15, 1, 15, 2, cMaroon);
+      QR(17, 1, 17, 2, cMaroon); QD(21, 4, 0, cBlack);
+      QR(8, 20, 9, 27, cYellow); QR(17, 20, 18, 27, cYellow);
+      QR(6, 14, 6, 18, cYellow);
+      QR(9, 15, 10, 16, cMaroon); QR(13, 17, 14, 18, cMaroon);
+      QR(11, 15, 11, 15, cMaroon); QR(16, 8, 17, 9, cMaroon);
+      QR(16, 11, 16, 12, cMaroon); QR(10, 18, 11, 19, cMaroon);
     End;
     icManette :
     Begin
@@ -14891,23 +14907,25 @@ Var
 { Jeux (ports Win32 des jeux d'OS2-0) du menu Accessoires > Jeux, dans
   l'ordre des icones icBarbu... }
 Const
-  GameN = 19;
+  GameN = 20;
   GameExe : Array[0..GameN - 1] Of String[12] = ('BARBU.EXE',
     'BATAILLE.EXE', 'BREAKOUT.EXE', 'MISSILE.EXE', 'INVADERS.EXE',
     'L25.EXE', 'PINBALL.EXE', 'MAHJONGG.EXE', 'SUDOKU.EXE', 'OTHELLO.EXE',
     'TILEMAN.EXE', 'HEX2048.EXE', 'BACKGAM.EXE', 'POKER.EXE',
     'BILLARD.EXE', 'CHECKERS.EXE', 'YATHZEE.EXE', 'BATTLE.EXE',
-    'FERME.EXE');
+    'FERME.EXE', 'ZOO.EXE');
   { menu Jeux par ordre alphabetique : numero dans GameExe, ou -1
     Echecs, -2 FreeCell, -3 Solitaire }
   GameMenuN = GameN + 3;
   GameMenu : Array[0..GameMenuN - 1] Of LongInt = (12, 0, 1, 17, 14, 2,
-    15, 3, -1, -2, 11, 18, 4, 5, 6, 7, 9, 13, -3, 8, 10, 16);
+    15, 3, -1, -2, 11, 18, 4, 5, 6, 7, 19, 9, 13, -3, 8, 10, 16);
 
-{ icone d'un jeu (Ferme, ajoutee apres CorailDRAW, a la sienne) }
+{ icone d'un jeu (Ferme et Zoo, ajoutes apres CorailDRAW, ont la leur) }
 Function GameIc(K : LongInt) : LongInt;
 Begin
-  If K = 18 Then GameIc := icFerme Else GameIc := icBarbu + K;
+  If K = 18 Then GameIc := icFerme
+  Else If K = 19 Then GameIc := icZoo
+  Else GameIc := icBarbu + K;
 End;
 
 Function GameTitle(K : LongInt) : String;
@@ -14930,6 +14948,8 @@ Begin
     6 : GameTitle := L('Machine '#133' boule', 'Pinball', 'Flipper',
                        'Flipper', 'Pinball');
     7 : GameTitle := 'Mahjong';
+    19 : GameTitle := L('Mon Zoo', 'My Zoo', 'Mein Zoo', 'Il mio zoo',
+                        'Mi zool'#162'gico');
     8 : GameTitle := 'Sudoku';
     9 : GameTitle := 'Othello';
     10 : GameTitle := 'TileMan';
