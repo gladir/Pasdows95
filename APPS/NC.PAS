@@ -5941,13 +5941,15 @@ Begin
         End
         Else If Bf[K] = 9 Then
         Begin
+          { WPC : une String tient 254 caracteres ; a 255 la boucle ne
+            finissait pas (254 n est pas un multiple de 8) }
           Repeat
             L := L + ' ';
-          Until (Length(L) Mod 8 = 0) Or (Length(L) >= 255);
+          Until (Length(L) Mod 8 = 0) Or (Length(L) >= 254);
         End
         Else If (Bf[K] <> 13) And (Bf[K] <> 26) Then
         Begin
-          If Length(L) < 255 Then L := L + Chr(Bf[K]) Else Tr := True;
+          If Length(L) < 254 Then L := L + Chr(Bf[K]) Else Tr := True;
         End;
       End;
     Until R <= 0;

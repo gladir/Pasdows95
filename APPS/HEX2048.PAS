@@ -336,15 +336,20 @@ End;
 
 { chaine terminee par 0 (au plus N caracteres si N >= 0) }
 Function PmwStr(A, N : LongInt) : String;
-Var S : String; C : LongInt;
+Var S : String; C, L : LongInt;
 Begin
-  S := '';
+  { WPC : une String tient au plus 254 caracteres (+ NUL dans ses 256
+    octets) ; S + c reste a 254. La boucle compte donc elle-meme : un
+    test Length(S) < 255 ne finissait jamais sur un texte de 255
+    caracteres ou plus (A propos de Mon Zoo : le jeu gelait). }
+  S := ''; L := 0;
   If A <> 0 Then
-    While (Length(S) < 255) And ((N < 0) Or (Length(S) < N)) Do
+    While (L < 254) And ((N < 0) Or (L < N)) Do
     Begin
-      C := PmwRdB(A + Length(S));
+      C := PmwRdB(A + L);
       If (N < 0) And (C = 0) Then Break;
       S := S + Chr(C);
+      Inc(L);
     End;
   PmwStr := S;
 End;
@@ -953,8 +958,11 @@ Begin
 End;
 
 { boutons MB_ de PM -> MB_ de Windows ; MBID_ = ID de Windows }
+Var
+  PmwMB : Array[0..4095] Of Byte;  { texte d une boite de message }
+
 Function WinMessageBox(HPar, HOwn, PText, PCap, Id, Fl : LongInt) : LongInt;
-Var T, I : LongInt; S : String;
+Var T, I, K, C : LongInt; S : String;
 Begin
   Case Fl And 15 Of
     0, 7 : T := 0;
@@ -975,11 +983,26 @@ Begin
     I := 0;
   End;
   T := T Or I Or (Fl And $300);
-  S := PmwWin(PmwStr(PText, -1));
-  PmwDummy := PmwPutZ(LongInt(@PmwZ), S);
+  { le texte entier (A propos, Regles... depassent 254 caracteres) est
+    copie octet par octet, converti en ANSI sous Windows }
+  K := 0;
+  If PText <> 0 Then
+    While K < 4095 Do
+    Begin
+      C := PmwRdB(PText + K);
+      If C = 0 Then Break;
+      If C >= 128 Then
+      Begin
+        S := PmwWin(Chr(C));
+        C := Ord(S[1]);
+      End;
+      PmwMB[K] := C;
+      Inc(K);
+    End;
+  PmwMB[K] := 0;
   PmwDummy := PmwPutZ(LongInt(@PmwZ2), PmwWin(PmwStr(PCap, -1)));
   If (HOwn = 0) Or (HOwn = 1) Then HOwn := PmwWnd;
-  WinMessageBox := XwMessageBoxA(HOwn, LongInt(@PmwZ), LongInt(@PmwZ2), T);
+  WinMessageBox := XwMessageBoxA(HOwn, LongInt(@PmwMB), LongInt(@PmwZ2), T);
 End;
 
 Function WinPostMsg(H, Msg, Mp1, Mp2 : LongInt) : LongInt;
