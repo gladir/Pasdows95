@@ -2601,6 +2601,7 @@ Begin
      (N <> 'CLEANMGR.EXE') And (N <> 'MSINFO32.EXE') And
      (N <> 'MSTASK.EXE') And (N <> 'CONTROL.EXE') And
      (N <> 'MSTSC.EXE') And (N <> 'FTPCLI.EXE') And (N <> 'SSHCLI.EXE') And
+     (N <> 'RDPSRV.EXE') And
      (N <> 'PASDEV.EXE') And (N <> 'PASDBG.EXE') And (N <> 'WPC.EXE') And
      (N <> 'GITCLI.EXE') And (N <> 'SVNCLI.EXE') And
      (N <> 'WEBDEV.EXE') And (N <> 'VIRTUAL.EXE') And

@@ -8483,7 +8483,7 @@ Const
   icHex2048  = 80; icBackgam  = 81; icPoker    = 82; icBillard  = 83;
   icCheckers = 84; icYahtzee  = 85; icBattle   = 86; icCorel    = 87;
                                     { jeux : meme ordre que GameExe }
-  icFerme    = 88; icManette  = 89; icZoo      = 90;
+  icFerme    = 88; icManette  = 89; icZoo      = 90; icRdpSrv   = 91;
 
   CurH = 19;
   CurShape : Array[0..18] Of String[12] = (
@@ -10006,6 +10006,17 @@ Begin
       QR(8, 26, 14, 28, cGray);
       QL(20, 18, 26, 18, cRed); QL(26, 18, 26, 22, cRed);
       QL(23, 21, 26, 18, cRed);
+    End;
+    icRdpSrv :
+    Begin
+      { Serveur Bureau a distance : tour du serveur et ecran du client }
+      IFrame(17, 2, 30, 29, cSilver);
+      QR(19, 5, 28, 6, cGray); QR(19, 9, 28, 10, cGray);
+      QR(19, 13, 28, 14, cGray); QR(19, 25, 21, 26, cLime);
+      IFrame(1, 10, 15, 22, cSilver); QR(3, 12, 13, 19, cBlue);
+      QR(6, 23, 10, 25, cGray);
+      QL(9, 4, 15, 4, cRed); QL(9, 4, 9, 9, cRed);
+      QL(12, 1, 15, 4, cRed); QL(12, 7, 15, 4, cRed);
     End;
     icPasDev :
     Begin
@@ -14329,6 +14340,10 @@ End;
 
 Var
   DIInHook : Boolean;        { DIHook en cours (pas de reentree) }
+  { souris injectee (mouse_event) : position absolue et boutons, lus par
+    ProcessInput dans l'ordre (un clic rapide n'est pas perdu) }
+  InjX, InjY, InjB : Array[0..63] Of LongInt;
+  InjHead, InjTail, InjLX, InjLY, InjLB : LongInt;
   AbsLX, AbsLY : LongInt;    { derniere position absolue (-1 : aucune) }
   WarpUntil : LongInt;       { un programme replace le curseur (SetCursorPos) }
   LastPI : LongInt;          { dernier passage de ProcessInput }
@@ -14384,6 +14399,17 @@ Begin
     End;
   End;
   Moved := False;
+  While InjHead <> InjTail Do
+  Begin
+    NX := InjX[InjHead]; NY := InjY[InjHead]; Bt := InjB[InjHead];
+    InjHead := (InjHead + 1) And 63;
+    If (NX <> CurX) Or (NY <> CurY) Then
+    Begin
+      CursorMoveTo(NX, NY);
+      Moved := True;
+    End;
+    MouseSetBtn(Bt, Moved);
+  End;
   NX := CurX; NY := CurY;
   { VirtualBox : evenements de l'hote ; souris integree : position
     absolue (lue a chaque paquet PS/2 et regulierement) }
@@ -14573,7 +14599,7 @@ Const
   cmPasteLnk = 97; cmRecProps = 98; cmGit = 800; cmSvn = 801;
   cmWebDev = 802; cmVirtual = 803; cmWordium = 804; cmExcel = 805;
   cmNorth = 806; cmCorel = 807; cmGameBase = 810;  { + jeu (GameExe) }
-  cmManette = 808;
+  cmManette = 808; cmRdpSrv = 809;
   cmCut = 87; cmCopy = 88; cmPaste = 89;   { fichiers : presse-papiers }
   cmSelAll = 90; cmRefresh = 91; cmFileProps = 92;
   cmNetLetBase = 700;               { + lettre (0 = A) : lecteur reseau }
@@ -15065,6 +15091,7 @@ Begin
     (Nm = 'FINDFILE.EXE') Or (Nm = 'ECHECS.EXE') Or (Nm = 'SOL.EXE') Or
     (Nm = 'DEFRAG.EXE') Or (Nm = 'CLEANMGR.EXE') Or (Nm = 'MSINFO32.EXE') Or
     (Nm = 'MSTASK.EXE') Or (Nm = 'CONTROL.EXE') Or (Nm = 'MSTSC.EXE') Or
+    (Nm = 'RDPSRV.EXE') Or
     (Nm = 'FTPCLI.EXE') Or (Nm = 'SSHCLI.EXE') Or (Nm = 'PASDEV.EXE') Or
     (Nm = 'PASDBG.EXE') Or (Nm = 'WPC.EXE') Or (Nm = 'GITCLI.EXE') Or
     (Nm = 'SVNCLI.EXE') Or (Nm = 'WEBDEV.EXE') Or (Nm = 'VIRTUAL.EXE') Or
@@ -15676,7 +15703,7 @@ Begin
     mnTools : MenuCount := 6 + KnownCount('S');
     mnPrograms : MenuCount := 10 + ExeCnt;
     mnAccess : MenuCount := 11;
-    mnComm : MenuCount := 1;
+    mnComm : MenuCount := 2;
     mnDevKit : MenuCount := 5;
     mnGames : MenuCount := GameMenuN;
     mnMedia : MenuCount := 3 + KnownCount('M');
@@ -15940,12 +15967,21 @@ Begin
       End;
     End;
     mnComm :
-    Begin
-      T := L('Connexion Bureau '#133' distance', 'Remote Desktop Connection',
-             'Remotedesktopverbindung', 'Connessione Desktop remoto',
-             'Conexi'#162'n a Escritorio remoto');
-      Cmd := cmMstsc; Icon := icRdp;
-    End;
+      If I = 0 Then
+      Begin
+        T := L('Connexion Bureau '#133' distance',
+               'Remote Desktop Connection', 'Remotedesktopverbindung',
+               'Connessione Desktop remoto',
+               'Conexi'#162'n a Escritorio remoto');
+        Cmd := cmMstsc; Icon := icRdp;
+      End
+      Else
+      Begin
+        T := L('Serveur Bureau '#133' distance', 'Remote Desktop Server',
+               'Remotedesktopserver', 'Server Desktop remoto',
+               'Servidor de Escritorio remoto');
+        Cmd := cmRdpSrv; Icon := icRdpSrv;
+      End;
     mnGames :
       Begin
         K := GameMenu[I];             { ordre alphabetique (GameMenu) }
@@ -17497,6 +17533,7 @@ Begin
   Else If Nm = 'MSTASK.EXE' Then ExeIcon := icTaskSch
   Else If Nm = 'CONTROL.EXE' Then ExeIcon := icControl
   Else If Nm = 'MSTSC.EXE' Then ExeIcon := icRdp
+  Else If Nm = 'RDPSRV.EXE' Then ExeIcon := icRdpSrv
   Else If Nm = 'FTPCLI.EXE' Then ExeIcon := icFtp
   Else If Nm = 'SSHCLI.EXE' Then ExeIcon := icSsh
   Else If Nm = 'GITCLI.EXE' Then ExeIcon := icGit
@@ -23712,6 +23749,7 @@ Begin
     cmDiscDrv : WNetDlgOpen(True);
     cmControl : RunExe('CONTROL.EXE', '');
     cmMstsc : RunExe('MSTSC.EXE', '');
+    cmRdpSrv : RunExe('RDPSRV.EXE', '');
     cmFtp : RunExe('FTPCLI.EXE', '');
     cmSsh : RunExe('SSHCLI.EXE', '');
     cmGit : RunExe('GITCLI.EXE', '');
@@ -36956,8 +36994,10 @@ Begin
     WM_ACTIVATE :
       { message poste apres l'activation : un enfant qui a deja recu le
         focus (SetFocus apres ShowWindow) le garde ; sinon le dernier
-        enfant qui l'avait, sinon la fenetre }
-      If (WP And $FFFF) <> 0 Then
+        enfant qui l'avait, sinon la fenetre ; message en retard (une
+        autre fenetre, ex. le Bloc-notes lance par Executer, est deja
+        active) : le focus ne lui est pas repris }
+      If ((WP And $FFFF) <> 0) And (ActiveWin = TopOf(W)) Then
       Begin
         C := Wnds^[W].FocusChild - 1;
         If (FocusWin >= 0) And Wnds^[FocusWin].Used And
@@ -81870,8 +81910,62 @@ Begin
   If (D >= 0) And (Dcs[D].Wnd >= 0) Then WindowFromDC := HwndOf(Dcs[D].Wnd);
 End;
 
+{ keybd_event : le code de touche (Scan) passe par la file du clavier,
+  comme une frappe ; 1 KEYEVENTF_EXTENDEDKEY (prefixe E0, sauf Verr num
+  qui n'en a pas sur le clavier), 2 KEYEVENTF_KEYUP }
+Procedure KbPut(B : LongInt);
+Var N, F : LongInt;
+Begin
+  F := IntOff;
+  N := (KbTail + 1) And 255;
+  If N <> KbHead Then
+  Begin
+    KbQ[KbTail] := B;
+    KbTail := N;
+  End;
+  IntRestore(F);
+End;
+
 Procedure keybd_event(Vk, Scan, Fl, Extra : LongInt);
 Begin
+  Scan := Scan And $7F;
+  If Scan = 0 Then Exit;
+  If ((Fl And 1) <> 0) And ((Vk And 255) <> $90) Then KbPut($E0);
+  KbPut(Scan Or ((Fl And 2) Shl 6));
+End;
+
+{ mouse_event : 1 deplacement (relatif, ou absolu 0..65535 avec $8000),
+  2/4 bouton gauche enfonce/relache, 8/$10 bouton droit }
+Procedure mouse_event(Fl, X, Y, D, Extra : LongInt);
+Var N : LongInt;
+Begin
+  If (Fl And 1) <> 0 Then
+    If (Fl And $8000) <> 0 Then
+    Begin
+      InjLX := (X And $FFFF) * ScrW Shr 16;
+      InjLY := (Y And $FFFF) * ScrH Shr 16;
+    End
+    Else
+    Begin
+      If InjHead = InjTail Then
+      Begin
+        InjLX := CurX; InjLY := CurY;
+      End;
+      InjLX := Max(0, Min(ScrW - 1, InjLX + X));
+      InjLY := Max(0, Min(ScrH - 1, InjLY + Y));
+    End
+  Else If InjHead = InjTail Then
+  Begin
+    InjLX := CurX; InjLY := CurY;
+  End;
+  If (Fl And 2) <> 0 Then InjLB := InjLB Or 1;
+  If (Fl And 4) <> 0 Then InjLB := InjLB And Not 1;
+  If (Fl And 8) <> 0 Then InjLB := InjLB Or 2;
+  If (Fl And $10) <> 0 Then InjLB := InjLB And Not 2;
+  N := (InjTail + 1) And 63;
+  If N = InjHead Then Exit;
+  InjX[InjTail] := InjLX; InjY[InjTail] := InjLY; InjB[InjTail] := InjLB;
+  InjTail := N;
 End;
 
 { WINSPOOL : pas d'imprimante installee }
@@ -83510,7 +83604,7 @@ exports VideoForWindowsVersion, GetDiskFreeSpaceExA,
   GetScrollRange, GetScrollInfo, SetScrollInfo, GetWindowRgn, SetWindowRgn,
   LoadCursorFromFileA, OemToCharBuffA, OpenIcon, ScrollWindowEx,
   ShowOwnedPopups, SubtractRect, SwapMouseButton, WaitForInputIdle,
-  WindowFromDC, keybd_event,
+  WindowFromDC, keybd_event, mouse_event,
   GetPrinterA, GetPrinterDriverA, EnumJobsA,
   SsQueryInterface, SsAddRef, SsRelease, SsCreateStream, SsOpenStream,
   SsCreateStorage, SsOpenStorage, SsCopyTo, SsMoveElementTo, SsCommit,
